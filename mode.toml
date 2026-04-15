@@ -1,0 +1,5 @@
+name = "Developer mode"
+
+[gadget]
+configuration = "USB network"
+function = "ncm.usb0"

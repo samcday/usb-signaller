@@ -20,11 +20,82 @@ use dbus::blocking::Connection;
 use dbus_crossroads::{Crossroads, Context};
 use std::error::Error;
 use std::string::String;
+use std::fs::File;
+use std::io::Read;
+use serde::Deserialize;
+
+mod gadget;
+mod sysfs;
+
+/*use gadget::ConfigFsGadget;*/
+use gadget::discover_gadgets;
+use gadget::discover_udcs;
+use gadget::ConfigFsGadget;
+
+#[derive(Deserialize)]
+struct ModeToml {
+    gadget: GadgetToml,
+    name: String
+}
+
+#[derive(Deserialize)]
+struct GadgetToml {
+    configuration: String,
+    function: String
+}
 
 struct UsbModedNg {
     active_mode: String,
     available_modes: String
 }
+
+fn mode_config_read(path: &str) -> Result<ModeToml, Box<dyn std::error::Error>> {
+    let mut file = File::open(path)?;
+    let mut contents = String::new();
+
+    file.read_to_string(&mut contents)?;
+    let mode_config: ModeToml = toml::from_str(&contents.trim())?;
+
+    return Ok(mode_config);
+}
+
+// https://www.kernel.org/doc/html/latest/usb/gadget_configfs.html
+/*fn read_usb_gadget() -> Result<String, Box<dyn std::error::Error>> {
+    let mut enabled_function = String::from("unknown");
+    let udc = sysfs_read("/sys/kernel/config/usb_gadget/g1/UDC");
+    let id_vendor = sysfs_read("/sys/kernel/config/usb_gadget/g1/idVendor");
+    let id_product = sysfs_read("/sys/kernel/config/usb_gadget/g1/idProduct");
+    let manufacturer = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/manufacturer");
+    let product = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/product");
+    let serialnumber = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/serialnumber");
+    let configuration = sysfs_read("/sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409/configuration");
+
+    println!("Gadget functions:");
+    for entry in read_dir("/sys/kernel/config/usb_gadget/g1/functions")? {
+        if let Some(function) = entry?.path().file_name() {
+            let mut config_path = PathBuf::from("/sys/kernel/config/usb_gadget/g1/configs/c.1/");
+            config_path.push(function);
+            if config_path.exists() {
+                println!("\t[x] {}", function.display().to_string());
+                enabled_function = function.display().to_string();
+            
+            } else {
+                println!("\t[ ] {}", function.display().to_string());
+            }
+        }
+    }
+
+    println!("Gadget configuration:");
+    println!("\tUDC: {}", udc?);
+    println!("\tVendor ID: {}", id_vendor?);
+    println!("\tProduct ID: {}", id_product?);
+    println!("\tManufacturer: {}", manufacturer?);
+    println!("\tProduct: {}", product?);
+    println!("\tSerialnumber: {}", serialnumber?);
+    println!("\tConfiguration: {}", configuration?);
+
+    Ok(enabled_function)
+}*/
 
 fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
     /* Remain compatible with usb-moded by emulating its DBus interface */
@@ -99,5 +170,44 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 // https://github.com/sailfishos/usb-moded/blob/master/src/com.meego.usb_moded.xml
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let _mode = mode_config_read("mode.toml")?;
+    println!("Discovering UDCs");
+    for udc in discover_udcs().iter() {
+        println!("\t- {}", udc);
+    }
+    println!("Reading gadget");
+
+    println!("Creating gadget");
+    let new_gadget = ConfigFsGadget::create("g10", "0x123", "0x456", "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
+    let delete = ConfigFsGadget::delete("g6")?;
+
+    for gadget in discover_gadgets().iter() {
+        println!("GADGET:");
+        println!("UDC: {}", gadget.udc);
+        println!("Enabled: {}", gadget.enabled);
+        println!("Vendor ID: {}", gadget.id_vendor);
+        println!("Product ID: {}", gadget.id_product);
+        println!("Product: {}", gadget.product);
+        println!("Manufacturer: {}", gadget.manufacturer);
+        println!("Serialnumber: {}", gadget.serialnumber);
+        println!("Configurations: {}", gadget.configs.len());
+        for configuration in &gadget.configs {
+            println!("\t- Name: {}", configuration.name);
+            println!("\t  Configuration: {}", configuration.configuration);
+            println!("\t  Functions: {}", configuration.functions.len());
+            for function in &configuration.functions {
+                println!("\t\t- {}", function.name);
+            }
+        }
+        println!("Functions: {}", gadget.functions.len());
+        for function in &gadget.functions {
+            println!("\t- {}", function.name);
+        }
+    }
+
+    /*let enabled_function = read_usb_gadget()?;
+    if mode.gadget.function == enabled_function {
+        println!("Mode matched based on function: {}", mode.name);
+    }*/
     return run_dbus_server();
 }
