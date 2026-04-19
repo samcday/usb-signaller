@@ -178,7 +178,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("Reading gadget");
 
     println!("Creating gadget");
-    let new_gadget = ConfigFsGadget::create("g10", "0x123", "0x456", "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
+    let new_gadget = ConfigFsGadget::create("g10", 0x123, 0x456, "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
     let delete = ConfigFsGadget::delete("g6")?;
 
     for gadget in discover_gadgets().iter() {
