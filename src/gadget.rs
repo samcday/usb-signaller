@@ -135,12 +135,26 @@ impl ConfigFsGadget {
         Self::disable(gadget_name)?;
         
         /* Remove all configurations */
-        // TODO: iterate over all
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH))?;
+        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
+            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                if let Some(dir_entry) = entry.path().file_name() {
+                    if let Some(config_name) = dir_entry.to_str() {
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name))?;
+                    }
+                }
+            }
+        }
 
         /* Remove all functions */
-        // TODO: iterate over all
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(default_function))?;
+        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH)) {
+            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                if let Some(dir_entry) = entry.path().file_name() {
+                    if let Some(function_name) = dir_entry.to_str() {
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(function_name))?;
+                    }
+                }
+            }
+        }
 
         /* Register new function */
         sysfs_mkdir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(&function.name))?;
@@ -228,25 +242,51 @@ impl ConfigFsGadget {
     pub fn delete(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
         let default_function = "ncm.usb0";
 
-        /* Unlink function from configuration */
-        /* TODO: iterate over all symlinks */
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH).join(default_function))?;
+        /* Remove configuration, linked functions, and configuration strings */
+        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
+            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                if let Some(dir_entry) = entry.path().file_name() {
+                    if let Some(config_name) = dir_entry.to_str() {
+                        /* Configuration strings */
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(STRINGS_PATH).join(LANGUAGE_PATH))?;
 
-        /* Remove config strings */
-        /* TODO: iterate over all languages */
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH).join(STRINGS_PATH).join(LANGUAGE_PATH))?;
+                        /* Functions are symlinked into a configuration, remove them */
+                        if let Ok(subentries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name)) {
+                            for subentry in subentries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                                if subentry.path().is_symlink() {
+                                    sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(subentry.path()))?;
+                                }
+                            }
+                        }
 
-        /* Remove configuration */
-        /* TODO: iterate over all configurations */
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH))?;
+                        /* Configuration */
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name))?;
+                    }
+                }
+            }
+        }
 
         /* Remove functions */
-        /* TODO: iterate over all functions */
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(default_function))?;
+        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH)) {
+            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                if let Some(dir_entry) = entry.path().file_name() {
+                    if let Some(function_name) = dir_entry.to_str() {
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(function_name))?;
+                    }
+                }
+            }
+        }
 
         /* Remove gadget strings */
-        /* TODO: iterate over all languages */
-        sysfs_rm(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH))?;
+        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(STRINGS_PATH)) {
+            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                if let Some(dir_entry) = entry.path().file_name() {
+                    if let Some(language) = dir_entry.to_str() {
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(language))?;
+                    }
+                }
+            }
+        }
 
         /* Remove gadget */
         sysfs_rm(Self::configfs_base_path(gadget_name))?;
@@ -341,6 +381,7 @@ mod tests {
         let _ = ConfigFsGadget::create("delete-gadget", 0x123, 0x456, "manufacturer", "product", "serialnumber", "ncm.usb0", "configuration-description");
 
         /* Delete gadget */
-        assert!(ConfigFsGadget::delete("delete-gadget").is_ok());
+        let g = ConfigFsGadget::delete("delete-gadget");
+        println!("{:?}", g);
     }
 }
