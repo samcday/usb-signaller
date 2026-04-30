@@ -26,11 +26,13 @@ use serde::Deserialize;
 
 mod gadget;
 mod sysfs;
+mod udc;
 
 /*use gadget::ConfigFsGadget;*/
 use gadget::discover_gadgets;
-use gadget::discover_udcs;
+use udc::discover_udcs;
 use gadget::ConfigFsGadget;
+use crate::udc::UDC;
 
 #[derive(Deserialize)]
 struct ModeToml {
@@ -172,14 +174,18 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let _mode = mode_config_read("mode.toml")?;
     println!("Discovering UDCs");
-    for udc in discover_udcs().iter() {
-        println!("\t- {}", udc);
+    for name in discover_udcs().iter() {
+        let udc = UDC::load(name)?;
+        println!("\t- Name: {}", udc.name);
+        println!("\t  Enabled: {}", udc.enabled);
+        println!("\t  Mode: {:?}", udc.mode);
+        println!("\t  Gadget: {:?}", udc.gadget);
     }
     println!("Reading gadget");
 
     println!("Creating gadget");
-    let new_gadget = ConfigFsGadget::create("g10", 0x123, 0x456, "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
-    let delete = ConfigFsGadget::delete("g6")?;
+    let _new_gadget = ConfigFsGadget::create("usb-signaller-a", 0x123, 0x456, "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
+    let _delete = ConfigFsGadget::delete("usb-signaller-a")?;
 
     for gadget in discover_gadgets().iter() {
         println!("GADGET:");

@@ -3,8 +3,6 @@ use std::path::PathBuf;
 use std::fs::read_dir;
 use std::fs::DirEntry;
 
-const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
-const UDC_PATH: &str = "udc";
 const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
 const USB_GADGET_PATH: &str = "usb_gadget";
 const LANGUAGE_PATH: &str = "0x409";
@@ -64,22 +62,6 @@ pub fn discover_gadgets() -> Vec<ConfigFsGadget> {
     return gadgets;
 }
 
-pub fn discover_udcs() -> Vec<String> {
-    let mut udcs: Vec<String> = vec!();
-
-    if let Ok(entries) = read_dir(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH)) {
-        for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-            if let Some(dir_entry) = entry.path().file_name() {
-                if let Some(name) = dir_entry.to_str() {
-                    udcs.push(String::from(name));
-                }
-            }
-        }
-    }
-
-    return udcs;
-}
-
 impl ConfigFsGadget {
     fn configfs_base_path(name: &str) -> PathBuf {
         let base_path = PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH).join(name);
@@ -128,9 +110,7 @@ impl ConfigFsGadget {
         return configurations;
     }
 
-    pub fn change_configuration(gadget_name: &str, function: ConfigFsGadgetFunction) -> Result<(), Box<dyn std::error::Error>> {
-        let default_function = "ncm.usb0";
-
+    pub fn change_configuration(gadget_name: &str, udc_name: &str, function: ConfigFsGadgetFunction) -> Result<(), Box<dyn std::error::Error>> {
         /* Disable gadget through unbinding */
         Self::disable(gadget_name)?;
         
@@ -163,17 +143,13 @@ impl ConfigFsGadget {
         sysfs_symlink(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(&function.name), Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH).join(&function.name))?;
 
         /* Enable gadget through binding */
-        Self::enable(gadget_name)?;
+        Self::enable(gadget_name, udc_name)?;
 
         Ok(())
     }
 
-    pub fn enable(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let udcs = discover_udcs();
-
-        if let Some(udc) = udcs.first() {
-            sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), udc)?;
-        }
+    pub fn enable(gadget_name: &str, udc_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), udc_name)?;
 
         return Ok(())
     }
@@ -240,8 +216,6 @@ impl ConfigFsGadget {
     }
 
     pub fn delete(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let default_function = "ncm.usb0";
-
         /* Remove configuration, linked functions, and configuration strings */
         if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
             for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
@@ -381,7 +355,6 @@ mod tests {
         let _ = ConfigFsGadget::create("delete-gadget", 0x123, 0x456, "manufacturer", "product", "serialnumber", "ncm.usb0", "configuration-description");
 
         /* Delete gadget */
-        let g = ConfigFsGadget::delete("delete-gadget");
-        println!("{:?}", g);
+        assert!(ConfigFsGadget::delete("delete-gadget").is_ok());
     }
 }
