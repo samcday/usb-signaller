@@ -301,6 +301,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "Requires hardware with an UDC"]
     fn load_udc() {
         let names = discover_udcs();
         let udc = UDC::load(names.first().unwrap());

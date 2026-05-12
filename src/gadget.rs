@@ -268,6 +268,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires libcomposite kernel module"]
     fn properties() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("properties");
@@ -296,6 +297,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires libcomposite kernel module"]
     fn create_existing_gadget() {
         /* Create gadget */
         let _ = ConfigFsGadget::create("existing-gadget", 0x123, 0x456, "manufacturer", "product", "serialnumber", "ncm.usb0", "configuration-description");
@@ -309,6 +311,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires libcomposite kernel module"]
     fn create_gadget() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("new-gadget");
@@ -321,6 +324,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires libcomposite kernel module"]
     fn load_gadget() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("load-gadget");
@@ -338,6 +342,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires libcomposite kernel module"]
     fn delete_gadget() {
         /* Create gadget */
         let _ = ConfigFsGadget::create("delete-gadget", 0x123, 0x456, "manufacturer", "product", "serialnumber", "ncm.usb0", "configuration-description");
