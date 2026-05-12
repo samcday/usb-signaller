@@ -20,88 +20,21 @@ use dbus::blocking::Connection;
 use dbus_crossroads::{Crossroads, Context};
 use std::error::Error;
 use std::string::String;
-use std::fs::File;
-use std::io::Read;
-use serde::Deserialize;
 
 mod gadget;
 mod sysfs;
 mod udc;
 
 /*use gadget::ConfigFsGadget;*/
-use gadget::discover_gadgets;
 use udc::discover_udcs;
-use gadget::ConfigFsGadget;
 use crate::udc::UDC;
+use crate::udc::UDCMode;
 
-#[derive(Deserialize)]
-struct ModeToml {
-    gadget: GadgetToml,
-    name: String
-}
-
-#[derive(Deserialize)]
-struct GadgetToml {
-    configuration: String,
-    function: String
-}
-
-struct UsbModedNg {
-    active_mode: String,
-    available_modes: String
-}
-
-fn mode_config_read(path: &str) -> Result<ModeToml, Box<dyn std::error::Error>> {
-    let mut file = File::open(path)?;
-    let mut contents = String::new();
-
-    file.read_to_string(&mut contents)?;
-    let mode_config: ModeToml = toml::from_str(&contents.trim())?;
-
-    return Ok(mode_config);
-}
-
-// https://www.kernel.org/doc/html/latest/usb/gadget_configfs.html
-/*fn read_usb_gadget() -> Result<String, Box<dyn std::error::Error>> {
-    let mut enabled_function = String::from("unknown");
-    let udc = sysfs_read("/sys/kernel/config/usb_gadget/g1/UDC");
-    let id_vendor = sysfs_read("/sys/kernel/config/usb_gadget/g1/idVendor");
-    let id_product = sysfs_read("/sys/kernel/config/usb_gadget/g1/idProduct");
-    let manufacturer = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/manufacturer");
-    let product = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/product");
-    let serialnumber = sysfs_read("/sys/kernel/config/usb_gadget/g1/strings/0x409/serialnumber");
-    let configuration = sysfs_read("/sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409/configuration");
-
-    println!("Gadget functions:");
-    for entry in read_dir("/sys/kernel/config/usb_gadget/g1/functions")? {
-        if let Some(function) = entry?.path().file_name() {
-            let mut config_path = PathBuf::from("/sys/kernel/config/usb_gadget/g1/configs/c.1/");
-            config_path.push(function);
-            if config_path.exists() {
-                println!("\t[x] {}", function.display().to_string());
-                enabled_function = function.display().to_string();
-            
-            } else {
-                println!("\t[ ] {}", function.display().to_string());
-            }
-        }
-    }
-
-    println!("Gadget configuration:");
-    println!("\tUDC: {}", udc?);
-    println!("\tVendor ID: {}", id_vendor?);
-    println!("\tProduct ID: {}", id_product?);
-    println!("\tManufacturer: {}", manufacturer?);
-    println!("\tProduct: {}", product?);
-    println!("\tSerialnumber: {}", serialnumber?);
-    println!("\tConfiguration: {}", configuration?);
-
-    Ok(enabled_function)
-}*/
+struct UsbSignaller {}
 
 fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
     /* Remain compatible with usb-moded by emulating its DBus interface */
-    let connection = Connection::new_session()?;
+    let connection = Connection::new_system()?;
     connection.request_name("com.meego.usb_moded", false, true, false)?;
     let mut crossroads = Crossroads::new();
 
@@ -116,16 +49,76 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
          */
         iface.method("set_mode",
             ("mode",),
-            ("mode",), 
-            move |ctx: &mut Context, data: &mut UsbModedNg, (mode,): (String,)| {
-                /* Set new active mode */
-                data.active_mode = mode.to_string();
+            ("mode",),
+            move |ctx: &mut Context, _data: &mut UsbSignaller, (mode,): (String,)| {
+                println!("DBus: set_mode");
+
+                /* Netboot mode may never be interrupted */
+                if mode == "netboot" {
+                    return Ok((mode,)); // Return the original mode directly
+                }
+
+                /* Determine the target mode enum before moving 'mode' */
+                let target_mode = match mode.as_str() {
+                    "developer_mode" => UDCMode::Developer,
+                    "tethering_mode" => UDCMode::Tethering,
+                    "charging_only" => UDCMode::Charging,
+                    "mtp_ffs_mode" => UDCMode::MTP,
+                    "aoa_ffs_mode" => UDCMode::Accessory,
+                    _ => {
+                        eprintln!("Cannot set mode {}", mode);
+                        return Ok(("unknown".to_string(),)); // Or handle error appropriately
+                    }
+                };
 
                 /* Emity new mode to all listeners */
+                // Now we can safely move 'mode' into the signal because we already used it
                 let signal_msg = event_signal(ctx.path(), &(mode,));
                 ctx.push_msg(signal_msg);
 
-                Ok((data.active_mode.clone(),))
+
+                /* Apply the mode to discovered UDCs */
+                for name in discover_udcs().iter() {
+                    if let Ok(udc) = UDC::load(name) {
+                        let udc = UDC::set_mode(udc, target_mode.clone()).unwrap();
+                        println!("UDC reconfigured:");
+                        println!("\t- Name: {}", udc.name);
+                        println!("\t  Enabled: {}", udc.enabled);
+                        println!("\t  Mode: {:?}", udc.mode);
+                        if let Some(gadget) = udc.gadget {
+                            println!("\t  Gadget: {}", gadget.name);
+                        }
+                        let return_str = match target_mode {
+                            UDCMode::Developer => "developer_mode".to_string(),
+                            UDCMode::Tethering => "tethering_mode".to_string(),
+                            UDCMode::Charging => "charging_only".to_string(),
+                            UDCMode::MTP => "mtp_ffs_mode".to_string(),
+                            UDCMode::Accessory => "aoa_ffs_mode".to_string(),
+                            _ => todo!(),
+                        };
+
+                        /* Trigger show dialog */
+                        let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
+                        ctx.push_msg(signal_msg);
+
+                        return Ok((return_str,));
+                    }
+                }
+
+                let return_str = match target_mode {
+                    UDCMode::Developer => "developer_mode".to_string(),
+                    UDCMode::Tethering => "tethering_mode".to_string(),
+                    UDCMode::Charging => "charging_only".to_string(),
+                    UDCMode::MTP => "mtp_ffs_mode".to_string(),
+                    UDCMode::Accessory => "aoa_ffs_mode".to_string(),
+                    _ => todo!(),
+                };
+
+                /* Trigger show dialog */
+                let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
+                ctx.push_msg(signal_msg);
+
+                return Ok((return_str,));
             }
         );
 
@@ -137,8 +130,26 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
         iface.method("mode_request",
             (),
             ("mode",), 
-            move |_ctx: &mut Context, data: &mut UsbModedNg, ()| {
-                Ok((data.active_mode.clone(),))
+            move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
+                println!("DBus: mode_request");
+                for name in discover_udcs().iter() {
+                    if let Ok(udc) = UDC::load(name) {
+                        let mode = udc.mode;
+
+                        match mode {
+                           UDCMode::Developer => return Ok(("developer_mode",)) ,
+                           UDCMode::Tethering => return Ok(("tethering_mode",)) ,
+                           UDCMode::Netboot => return Ok(("netboot_mode",)) ,
+                           UDCMode::Charging => return Ok(("charging_only",)) ,
+                           UDCMode::MTP => return Ok(("mtp_ffs_mode",)) ,
+                           UDCMode::Accessory => return Ok(("aoa_ffs_mode",)) ,
+                           _ => return Ok(("unknown",)) ,
+                        }
+                    }
+                }
+
+                // TODO: handle error
+                Ok(("unknown", ))
             }
         );
 
@@ -150,18 +161,23 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
         iface.method("get_modes",
             (),
             ("modes",), 
-            move |_ctx: &mut Context, data: &mut UsbModedNg, ()| {
-                Ok((data.available_modes.clone(),))
+            move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
+                println!("DBus: get_modes");
+
+                /* 
+                 * Netboot mode is never available for users.
+                 * Unknown and disconnected modes are internal modes.
+                 */
+                let available_modes = String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
+
+                Ok((available_modes.clone(),))
             }
         );
     });
 
     crossroads.insert("/com/meego/usb_moded",
         &[iface_token],
-        UsbModedNg {
-            active_mode: String::from("undefined"),
-            available_modes: String::from("mode1,mode2,mode3")
-        }
+        UsbSignaller {}
     );
 
     /* Serve DBus clients as server forever */
@@ -172,48 +188,27 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 // https://github.com/sailfishos/usb-moded/blob/master/src/com.meego.usb_moded.xml
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let _mode = mode_config_read("mode.toml")?;
     println!("Discovering UDCs");
     for name in discover_udcs().iter() {
         let udc = UDC::load(name)?;
         println!("\t- Name: {}", udc.name);
         println!("\t  Enabled: {}", udc.enabled);
         println!("\t  Mode: {:?}", udc.mode);
-        println!("\t  Gadget: {:?}", udc.gadget);
-    }
-    println!("Reading gadget");
-
-    println!("Creating gadget");
-    let _new_gadget = ConfigFsGadget::create("usb-signaller-a", 0x123, 0x456, "test-manufacturer", "test-product", "serial123456789", "ncm.usb0", "Test configuration")?;
-    let _delete = ConfigFsGadget::delete("usb-signaller-a")?;
-
-    for gadget in discover_gadgets().iter() {
-        println!("GADGET:");
-        println!("UDC: {}", gadget.udc);
-        println!("Enabled: {}", gadget.enabled);
-        println!("Vendor ID: {}", gadget.id_vendor);
-        println!("Product ID: {}", gadget.id_product);
-        println!("Product: {}", gadget.product);
-        println!("Manufacturer: {}", gadget.manufacturer);
-        println!("Serialnumber: {}", gadget.serialnumber);
-        println!("Configurations: {}", gadget.configs.len());
-        for configuration in &gadget.configs {
-            println!("\t- Name: {}", configuration.name);
-            println!("\t  Configuration: {}", configuration.configuration);
-            println!("\t  Functions: {}", configuration.functions.len());
-            for function in &configuration.functions {
-                println!("\t\t- {}", function.name);
+        if let Some(gadget) = udc.gadget {
+            println!("\t  Gadget: {}", gadget.name);
+            println!("\t\t  Vendor: {} ({})", gadget.manufacturer, gadget.id_vendor);
+            println!("\t\t  Product: {} ({})", gadget.product, gadget.id_product);
+            println!("\t\t  Serialnumber: {}", gadget.serialnumber);
+            println!("\t\t  Functions:");
+            for function in gadget.functions.iter() {
+                println!("\t\t\t- {}", function.name);
+            }
+            println!("\t\t  Configurations:");
+            for config in gadget.configs.iter() {
+                println!("\t\t\t- {} ({})", config.name, config.configuration);
             }
         }
-        println!("Functions: {}", gadget.functions.len());
-        for function in &gadget.functions {
-            println!("\t- {}", function.name);
-        }
     }
 
-    /*let enabled_function = read_usb_gadget()?;
-    if mode.gadget.function == enabled_function {
-        println!("Mode matched based on function: {}", mode.name);
-    }*/
     return run_dbus_server();
 }

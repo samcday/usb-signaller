@@ -2,8 +2,11 @@ use crate::sysfs::{sysfs_read, sysfs_write, sysfs_mkdir, sysfs_symlink, sysfs_rm
 use std::path::PathBuf;
 use std::fs::read_dir;
 use std::fs::DirEntry;
+use std::thread;
+use std::time::Duration;
 
 const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
+const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
 const USB_GADGET_PATH: &str = "usb_gadget";
 const LANGUAGE_PATH: &str = "0x409";
 const STRINGS_PATH: &str = "strings";
@@ -17,6 +20,8 @@ const MANUFACTURER_NODE: &str = "manufacturer";
 const PRODUCT_NODE: &str = "product";
 const SERIALNUMBER_NODE: &str = "serialnumber";
 const CONFIGURATION_NODE: &str = "configuration";
+const UDC_PATH: &str = "udc";
+const STATE_NODE: &str = "state";
 
 #[derive(Debug)]
 pub struct ConfigFsGadget {
@@ -110,59 +115,42 @@ impl ConfigFsGadget {
         return configurations;
     }
 
-    pub fn change_configuration(gadget_name: &str, udc_name: &str, function: ConfigFsGadgetFunction) -> Result<(), Box<dyn std::error::Error>> {
-        /* Disable gadget through unbinding */
-        Self::disable(gadget_name)?;
-        
-        /* Remove all configurations */
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(config_name) = dir_entry.to_str() {
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name))?;
-                    }
-                }
-            }
-        }
-
-        /* Remove all functions */
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(function_name) = dir_entry.to_str() {
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(function_name))?;
-                    }
-                }
-            }
-        }
-
-        /* Register new function */
-        sysfs_mkdir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(&function.name))?;
-
-        /* Symlink function as new active configuration */
-        sysfs_symlink(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(&function.name), Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH).join(&function.name))?;
-
-        /* Enable gadget through binding */
-        Self::enable(gadget_name, udc_name)?;
-
-        Ok(())
-    }
-
     pub fn enable(gadget_name: &str, udc_name: &str) -> Result<(), Box<dyn std::error::Error>> {
         sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), udc_name)?;
 
-        return Ok(())
+        /* Block until UDC enters 'configured' mode before gadget is considered enabled */
+        for _n in 1..10 {
+            let state = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(udc_name).join(STATE_NODE))?;
+            if state == "configured" {
+                return Ok(())
+            }
+            thread::sleep(Duration::from_millis(1000));
+        }
+
+        return Err("Enabling gadget failed, UDC did not enter 'configured' mode after 10s".into());
+
     }
 
     pub fn disable(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
-        sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), "")?;
+        let udc_name = sysfs_read(Self::configfs_base_path(gadget_name).join(UDC_NODE))?;
+        sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), "\n")?;
 
-        return Ok(())
+        /* Block until UDC enters 'not attached' mode before gadget is considered disabled */
+        for _n in 1..10 {
+            let state = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(&udc_name).join(STATE_NODE))?;
+            if state == "not attached" {
+                return Ok(())
+            }
+            thread::sleep(Duration::from_millis(1000));
+        }
+
+        return Err("Disabling gadget failed, UDC did not enter 'not attached' mode after 10s".into());
     }
 
     pub fn create(gadget_name: &str, id_vendor: u16, id_product: u16, manufacturer: &str, product: &str, serialnumber: &str, default_function: &str, configuration_description: &str) -> Result<Self, Box<dyn std::error::Error>> {
         if Self::configfs_base_path(gadget_name).exists() {
-            return Err(format!("Gadget already exists: {}", Self::configfs_base_path(gadget_name).display()).into());
+            //return Err(format!("Gadget already exists: {}", Self::configfs_base_path(gadget_name).display()).into());
+            ConfigFsGadget::delete(gadget_name)?;
         }
 
         /* Create gadget */
