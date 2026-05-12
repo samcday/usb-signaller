@@ -6,5 +6,3 @@ edition = "2024"
 [dependencies]
 dbus = "0.9.10"
 dbus-crossroads = "0.5.3"
-serde = { version = "1.0.228", features = ["derive"] }
-toml = "1.1.2"
