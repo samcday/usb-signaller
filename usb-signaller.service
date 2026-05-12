@@ -1,0 +1,8 @@
+[Unit]
+Description=usb-signaller
+
+[Service]
+ExecStart=/home/dylan/usb-signaller/target/debug/usb-signaller
+
+[Install]
+WantedBy=basic.target
