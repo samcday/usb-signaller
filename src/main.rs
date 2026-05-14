@@ -80,28 +80,32 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 /* Apply the mode to discovered UDCs */
                 for name in discover_udcs().iter() {
                     if let Ok(udc) = UDC::load(name) {
-                        let udc = UDC::set_mode(udc, target_mode.clone()).unwrap();
-                        println!("UDC reconfigured:");
-                        println!("\t- Name: {}", udc.name);
-                        println!("\t  Enabled: {}", udc.enabled);
-                        println!("\t  Mode: {:?}", udc.mode);
-                        if let Some(gadget) = udc.gadget {
-                            println!("\t  Gadget: {}", gadget.name);
+                        let result = UDC::set_mode(udc, target_mode.clone());
+                        if let Ok(udc) = result {
+                            println!("UDC reconfigured:");
+                            println!("\t- Name: {}", udc.name);
+                            println!("\t  Enabled: {}", udc.enabled);
+                            println!("\t  Mode: {:?}", udc.mode);
+                            if let Some(gadget) = udc.gadget {
+                                println!("\t  Gadget: {}", gadget.name);
+                            }
+                            let return_str = match target_mode {
+                                UDCMode::Developer => "developer_mode".to_string(),
+                                UDCMode::Tethering => "tethering_mode".to_string(),
+                                UDCMode::Charging => "charging_only".to_string(),
+                                UDCMode::MTP => "mtp_ffs_mode".to_string(),
+                                UDCMode::Accessory => "aoa_ffs_mode".to_string(),
+                                _ => todo!(),
+                            };
+
+                            /* Trigger show dialog */
+                            let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
+                            ctx.push_msg(signal_msg);
+
+                            return Ok((return_str,));
+                        } else {
+                            eprintln!("UDC reconfiguring failed: {:?}", result);
                         }
-                        let return_str = match target_mode {
-                            UDCMode::Developer => "developer_mode".to_string(),
-                            UDCMode::Tethering => "tethering_mode".to_string(),
-                            UDCMode::Charging => "charging_only".to_string(),
-                            UDCMode::MTP => "mtp_ffs_mode".to_string(),
-                            UDCMode::Accessory => "aoa_ffs_mode".to_string(),
-                            _ => todo!(),
-                        };
-
-                        /* Trigger show dialog */
-                        let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
-                        ctx.push_msg(signal_msg);
-
-                        return Ok((return_str,));
                     }
                 }
 
