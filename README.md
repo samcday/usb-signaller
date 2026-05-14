@@ -25,6 +25,27 @@ cargo build
 cargo test
 ```
 
+## Distro integration
+
+usb-signaller will call userspace services when configuring USB gadgets
+to enable specific functionality such as tethering or MTP. The following
+services will be started and stopped when enabling/disabling a gadget:
+
+- **Developer**: `usb-moded-developer-mode`
+- **Tethering**: `usb-moded-tethering-mode`
+- **MTP**: `usb-moded-mtp-mode`
+
+Since these userspace services heavily depend on the distro,
+the scripts are not included here, an example can be found at 
+[postmarketOS](https://gitlab.postmarketos.org/postmarketOS/pmaports/-/tree/main/main/postmarketos-usb-moded)
+in the `postmarketos-usb-moded` package.
+
+usb-signaller will detect at runtime which init system is used,
+the following init systems are supported:
+
+- systemd
+- OpenRC
+
 ## License
 
 Available under the [GPLv3 license](./LICENSE).<br>
