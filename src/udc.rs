@@ -297,11 +297,6 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    /* Re-enable gadget, ignore possible errors since we can only try to recover */
-                    if let Some(gadget) = udc.gadget {
-                        let _ = ConfigFsGadget::enable(gadget.name.as_str(), &udc.name); 
-                        println!("Tried to re-enable old gadget: {}", gadget.name);
-                    }
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
@@ -315,11 +310,6 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    /* Re-enable gadget, ignore possible errors since we can only try to recover */
-                    if let Some(gadget) = udc.gadget {
-                        let _ = ConfigFsGadget::enable(gadget.name.as_str(), &udc.name); 
-                        println!("Tried to re-enable old gadget: {}", gadget.name);
-                    }
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
@@ -338,11 +328,6 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    /* Re-enable gadget, ignore possible errors since we can only try to recover */
-                    if let Some(gadget) = udc.gadget {
-                        let _ = ConfigFsGadget::enable(gadget.name.as_str(), &udc.name); 
-                        println!("Tried to re-enable old gadget: {}", gadget.name);
-                    }
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
