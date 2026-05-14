@@ -50,6 +50,88 @@ pub fn discover_udcs() -> Vec<String> {
     return udcs;
 }
 
+pub fn start_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let result;
+
+    /* Systemd */
+    if PathBuf::from("/run/systemd").exists() {
+        result = Command::new("systemctl").args(["start", service]).output();
+        if result.is_err() {
+            return Err(format!("Failed to start systemd service: {}", service).into());
+        }
+    /* OpenRC */
+    } else if PathBuf::from("/etc/rc.conf").exists() {
+        result = Command::new("rc-service").args([service, "start"]).output();
+        if result.is_err() {
+            return Err(format!("Failed to start OpenRC service: {}", service).into());
+        }
+    } else {
+        return Err("Unsupported init system, cannot stop service".into());
+    }
+
+    return Ok(())
+}
+
+pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let result;
+
+    /* Systemd */
+    if PathBuf::from("/run/systemd").exists() {
+        result = Command::new("systemctl").args(["stop", service]).output();
+        if result.is_err() {
+            return Err(format!("Failed to stop systemd service: {}", service).into());
+        }
+    /* OpenRC */
+    } else if PathBuf::from("/etc/rc.conf").exists() {
+        result = Command::new("rc-service").args([service, "stop"]).output();
+        if result.is_err() {
+            return Err(format!("Failed to stop OpenRC service: {}", service).into());
+        }
+    } else {
+        return Err("Unsupported init system, cannot stop service".into());
+    }
+
+    return Ok(())
+}
+
+pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let result_mount;
+    let result_mkdir;
+
+    /* Create directory for mounting */
+    result_mkdir = sysfs_mkdir(PathBuf::from(path));
+    if result_mkdir.is_err() {
+        return Err(format!("Unable to create FunctionFS mount directory: {}", path).into());
+    }
+
+    /* Perform actual mount */
+    result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
+    if result_mount.is_err() {
+        return Err(format!("Unable to mount FunctionFS at: {}", path).into());
+    }
+
+    return Ok(());
+}
+
+pub fn umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let result_umount;
+    let result_rm;
+
+    /* Umount */
+    result_umount = Command::new("umount").args([path]).output();
+    if result_umount.is_err() {
+        return Err(format!("Unable to umount FunctionFS at: {}", path).into());
+    }
+
+    /* Remove mount directory */
+    result_rm = sysfs_rm(PathBuf::from(path));
+    if result_rm.is_err() {
+        return Err(format!("Unable to remove FunctionFS mount directory: {}", path).into());
+    }
+
+    return Ok(());
+}
+
 impl UDC {
     fn detect_netboot_mode() -> bool {
         /* Netboot hook creates /dev/nbd0 and starts a NBD client */
@@ -149,16 +231,15 @@ impl UDC {
                     /* Services */
                     match udc.mode {
                         UDCMode::Developer => {
-                            Command::new("systemctl").args(["stop", "usb-moded-developer-mode"]).output().expect("Failed to stop developer mode service.");
+                            stop_service("usb-moded-developer-mode")?;
                         },
                         UDCMode::Tethering => {
-                            Command::new("systemctl").args(["stop", "usb-moded-tethering-mode"]).output().expect("Failed to stop tethering mode service.");
+                            stop_service("usb-moded-tethering-mode")?;
                         },
                         UDCMode::MTP => {
                             /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                            Command::new("systemctl").args(["stop", "usb-moded-mtp-mode"]).output().expect("Failed to stop MTP mode service.");
-                            Command::new("umount").args(["/dev/mtp"]).output().expect("Failed to umount /dev/mtp");
-                            sysfs_rm(PathBuf::from("/dev/mtp"))?;
+                            stop_service("usb-moded-mtp-mode")?;
+                            umount_functionfs("/dev/mtp")?;
                         }
                         _ => {
                             println!("No service needs to be ended for mode {:?}", mode);
@@ -189,16 +270,15 @@ impl UDC {
             /* Services */
             match udc.mode {
                 UDCMode::Developer => {
-                    Command::new("systemctl").args(["stop", "usb-moded-developer-mode"]).output().expect("Failed to stop developer mode service.");
+                    stop_service("usb-moded-developer-mode")?;
                 },
                 UDCMode::Tethering => {
-                    Command::new("systemctl").args(["stop", "usb-moded-tethering-mode"]).output().expect("Failed to stop tethering mode service.");
+                    stop_service("usb-moded-tethering-mode")?;
                 },
                 UDCMode::MTP => {
                     /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                    Command::new("systemctl").args(["stop", "usb-moded-mtp-mode"]).output().expect("Failed to stop MTP mode service.");
-                    Command::new("umount").args(["/dev/mtp"]).output().expect("Failed to umount /dev/mtp");
-                    sysfs_rm(PathBuf::from("/dev/mtp"))?;
+                    stop_service("usb-moded-mtp-mode")?;
+                    umount_functionfs("/dev/mtp")?;
                 }
                 _ => {
                     println!("No service needs to be ended for mode {:?}", mode);
@@ -215,19 +295,16 @@ impl UDC {
         match mode {
             UDCMode::Developer => {
                 ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name)?;
-
-                Command::new("systemctl").args(["start", "usb-moded-developer-mode"]).output().expect("Failed to start developer mode service.");
+                start_service("usb-moded-developer-mode")?;
             },
             UDCMode::Tethering => {
                 ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name)?;
-
-                Command::new("systemctl").args(["start", "usb-moded-tethering-mode"]).output().expect("Failed to start tethering mode service.");
+                start_service("usb-moded-tethering-mode")?;
             },
             UDCMode::MTP => {
                 /* FunctionFS requires to mount first before the daemon starts */
-                sysfs_mkdir(PathBuf::from("/dev/mtp"))?;
-                Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", "mtp", "/dev/mtp"]).output().expect("Failed to mount /dev/mtp");
-                Command::new("systemctl").args(["start", "usb-moded-mtp-mode"]).output().expect("Failed to start MTP mode service.");
+                mount_functionfs("mtp", "/dev/mtp")?;
+                start_service("usb-moded-mtp-mode")?;
 
                 /* Enable gadget now */
                 ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name)?;
