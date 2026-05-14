@@ -66,7 +66,7 @@ pub fn start_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("Failed to start OpenRC service: {}", service).into());
         }
     } else {
-        return Err("Unsupported init system, cannot stop service".into());
+        return Err("Unsupported init system, cannot start service".into());
     }
 
     return Ok(())
@@ -228,18 +228,21 @@ impl UDC {
             UDCMode::Charging => {
                 /* Disable current gadget and userspace services to enforce charging-only */
                 if let Some(gadget) = udc.gadget {
-                    /* Services */
+                    /* 
+                     * Services: ignore errors since these services might 
+                     * not be running when starting up. Errors are logged.
+                     */
                     match udc.mode {
                         UDCMode::Developer => {
-                            stop_service("usb-moded-developer-mode")?;
+                            let _ = stop_service("usb-moded-developer-mode");
                         },
                         UDCMode::Tethering => {
-                            stop_service("usb-moded-tethering-mode")?;
+                            let _ = stop_service("usb-moded-tethering-mode");
                         },
                         UDCMode::MTP => {
                             /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                            stop_service("usb-moded-mtp-mode")?;
-                            umount_functionfs("/dev/mtp")?;
+                            let _ = stop_service("usb-moded-mtp-mode");
+                            let _ = umount_functionfs("/dev/mtp");
                         }
                         _ => {
                             println!("No service needs to be ended for mode {:?}", mode);
@@ -267,18 +270,21 @@ impl UDC {
         /* If all preparations went well, disable current gadget and enable new one */
         println!("Disabling current active gadget");
         if let Some(ref gadget) = udc.gadget {
-            /* Services */
+            /* 
+             * Services: ignore errors since these services might 
+             * not be running when starting up. Errors are logged.
+             */
             match udc.mode {
                 UDCMode::Developer => {
-                    stop_service("usb-moded-developer-mode")?;
+                    let _ = stop_service("usb-moded-developer-mode");
                 },
                 UDCMode::Tethering => {
-                    stop_service("usb-moded-tethering-mode")?;
+                    let _ = stop_service("usb-moded-tethering-mode");
                 },
                 UDCMode::MTP => {
                     /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                    stop_service("usb-moded-mtp-mode")?;
-                    umount_functionfs("/dev/mtp")?;
+                    let _ = stop_service("usb-moded-mtp-mode");
+                    let _ = umount_functionfs("/dev/mtp");
                 }
                 _ => {
                     println!("No service needs to be ended for mode {:?}", mode);
@@ -297,6 +303,7 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
+                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
@@ -310,6 +317,7 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
+                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
@@ -328,6 +336,7 @@ impl UDC {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
+                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
 
                     /* Update UDC structure */
                     let new_udc = UDC::load(&udc.name)?;
