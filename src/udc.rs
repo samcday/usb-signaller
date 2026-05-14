@@ -56,13 +56,13 @@ pub fn start_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
     /* Systemd */
     if PathBuf::from("/run/systemd").exists() {
         result = Command::new("systemctl").args(["start", service]).output();
-        if result.is_err() || result?.status.success() {
+        if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to start systemd service: {}", service).into());
         }
     /* OpenRC */
     } else if PathBuf::from("/etc/rc.conf").exists() {
         result = Command::new("rc-service").args([service, "start"]).output();
-        if result.is_err() || result?.status.success() {
+        if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to start OpenRC service: {}", service).into());
         }
     } else {
@@ -78,13 +78,13 @@ pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
     /* Systemd */
     if PathBuf::from("/run/systemd").exists() {
         result = Command::new("systemctl").args(["stop", service]).output();
-        if result.is_err() || result?.status.success() {
+        if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to stop systemd service: {}", service).into());
         }
     /* OpenRC */
     } else if PathBuf::from("/etc/rc.conf").exists() {
         result = Command::new("rc-service").args([service, "stop"]).output();
-        if result.is_err() || result?.status.success() {
+        if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to stop OpenRC service: {}", service).into());
         }
     } else {
@@ -106,7 +106,7 @@ pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::e
 
     /* Perform actual mount */
     result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
-    if result_mount.is_err() || result_mount?.status.success() {
+    if result_mount.is_err() || !result_mount?.status.success() {
         return Err(format!("Unable to mount FunctionFS at: {}", path).into());
     }
 
@@ -119,7 +119,7 @@ pub fn umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     /* Umount */
     result_umount = Command::new("umount").args([path]).output();
-    if result_umount.is_err() || result_umount?.status.success() {
+    if result_umount.is_err() || !result_umount?.status.success() {
         return Err(format!("Unable to umount FunctionFS at: {}", path).into());
     }
 
