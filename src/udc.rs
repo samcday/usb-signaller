@@ -96,13 +96,9 @@ pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let result_mount;
-    let result_mkdir;
 
-    /* Create directory for mounting */
-    result_mkdir = sysfs_mkdir(PathBuf::from(path));
-    if result_mkdir.is_err() {
-        return Err(format!("Unable to create FunctionFS mount directory: {}", path).into());
-    }
+    /* Create directory for mounting, ignore error as it might already exist */
+    let _ = sysfs_mkdir(PathBuf::from(path));
 
     /* Perform actual mount */
     result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
