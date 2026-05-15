@@ -7,11 +7,11 @@ usb-signaller has a usb-moded compatible DBus interface, but is reimplemented in
 
 - [x] Support gadget initialization, do not rely on initramfs or scripts to configure the gadget before running the daemon.
 - [x] Transactional switching between modes and gadgets for increased stability and reliability.
-- [] Improve launching of external services, independent from the init system.
+- [x] Improve launching of external services, independent from the init system.
 - [x] Clear logging
-- [] USB role switching support
 - [x] Handle missing kernel drivers such as chargers, including false prompts.
 - [x] Should not depend on a specific node like usb-moded does (`/sys/class/power_supply/usb`)
+- [] USB role switching support
 
 ## Build
 
