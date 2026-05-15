@@ -35,10 +35,8 @@ services will be started and stopped when enabling/disabling a gadget:
 - **Tethering**: `usb-moded-tethering-mode`
 - **MTP**: `usb-moded-mtp-mode`
 
-Since these userspace services heavily depend on the distro,
-the scripts are not included here, an example can be found at 
-[postmarketOS](https://gitlab.postmarketos.org/postmarketOS/pmaports/-/tree/main/main/postmarketos-usb-moded)
-in the `postmarketos-usb-moded` package.
+These scripts can be found in [distro](./distro), but might need to be adjusted
+depending on the distro. The included ones are tailored for postmarketOS.
 
 usb-signaller will detect at runtime which init system is used,
 the following init systems are supported:
