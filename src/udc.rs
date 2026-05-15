@@ -97,6 +97,19 @@ pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
 pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let result_mount;
 
+    /* Cannot mount if FunctionFS was already mounted before */
+    if PathBuf::from(path).join("ep0").exists() {
+        eprintln!("FunctionFS already mounted at: {}, cannot mount", path);
+
+        /* Maybe the mount dir still exists, try to remove it */
+        if PathBuf::from(path).exists() {
+            eprintln!("Cleaning up mount directory...");
+            let _ = sysfs_rm(PathBuf::from(path));
+        }
+
+        return Ok(());
+    }
+
     /* Create directory for mounting, ignore error as it might already exist */
     let _ = sysfs_mkdir(PathBuf::from(path));
 
@@ -112,6 +125,19 @@ pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::e
 pub fn umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let result_umount;
     let result_rm;
+
+    /* Cannot unmount if FunctionFS was not mounted before */
+    if !PathBuf::from(path).join("ep0").exists() {
+        eprintln!("FunctionFS not mounted at: {}, cannot unmount", path);
+
+        /* Maybe the mount dir still exists, try to remove it */
+        if PathBuf::from(path).exists() {
+            eprintln!("Cleaning up mount directory...");
+            let _ = sysfs_rm(PathBuf::from(path));
+        }
+
+        return Ok(());
+    }
 
     /* Umount */
     result_umount = Command::new("umount").args([path]).output();
