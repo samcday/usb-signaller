@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::fs::{DirEntry,read_dir};
 use std::process::Command;
-use crate::sysfs::{sysfs_mkdir, sysfs_rm, sysfs_read};
+use crate::sysfs::{sysfs_read, sysfs_mount_functionfs, sysfs_umount_functionfs};
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
 
@@ -92,66 +92,6 @@ pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     return Ok(())
-}
-
-pub fn mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result_mount;
-
-    /* Cannot mount if FunctionFS was already mounted before */
-    if PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS already mounted at: {}, cannot mount", path);
-
-        /* Maybe the mount dir still exists, try to remove it */
-        if PathBuf::from(path).exists() {
-            eprintln!("Cleaning up mount directory...");
-            let _ = sysfs_rm(PathBuf::from(path));
-        }
-
-        return Ok(());
-    }
-
-    /* Create directory for mounting, ignore error as it might already exist */
-    let _ = sysfs_mkdir(PathBuf::from(path));
-
-    /* Perform actual mount */
-    result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
-    if result_mount.is_err() || !result_mount?.status.success() {
-        return Err(format!("Unable to mount FunctionFS at: {}", path).into());
-    }
-
-    return Ok(());
-}
-
-pub fn umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result_umount;
-    let result_rm;
-
-    /* Cannot unmount if FunctionFS was not mounted before */
-    if !PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS not mounted at: {}, cannot unmount", path);
-
-        /* Maybe the mount dir still exists, try to remove it */
-        if PathBuf::from(path).exists() {
-            eprintln!("Cleaning up mount directory...");
-            let _ = sysfs_rm(PathBuf::from(path));
-        }
-
-        return Ok(());
-    }
-
-    /* Umount */
-    result_umount = Command::new("umount").args([path]).output();
-    if result_umount.is_err() || !result_umount?.status.success() {
-        return Err(format!("Unable to umount FunctionFS at: {}", path).into());
-    }
-
-    /* Remove mount directory */
-    result_rm = sysfs_rm(PathBuf::from(path));
-    if result_rm.is_err() {
-        return Err(format!("Unable to remove FunctionFS mount directory: {}", path).into());
-    }
-
-    return Ok(());
 }
 
 impl UDC {
@@ -264,7 +204,7 @@ impl UDC {
                         UDCMode::MTP => {
                             /* FunctionFS requires to stop the daemon first after which an umount may happen */
                             let _ = stop_service("usb-moded-mtp-mode");
-                            let _ = umount_functionfs("/dev/mtp");
+                            let _ = sysfs_umount_functionfs("/dev/mtp");
                         }
                         _ => {
                             println!("No service needs to be ended for mode {:?}", mode);
@@ -306,7 +246,7 @@ impl UDC {
                 UDCMode::MTP => {
                     /* FunctionFS requires to stop the daemon first after which an umount may happen */
                     let _ = stop_service("usb-moded-mtp-mode");
-                    let _ = umount_functionfs("/dev/mtp");
+                    let _ = sysfs_umount_functionfs("/dev/mtp");
                 }
                 _ => {
                     println!("No service needs to be ended for mode {:?}", mode);
@@ -368,7 +308,7 @@ impl UDC {
             },
             UDCMode::MTP => {
                 /* FunctionFS requires to mount first before the daemon starts */
-                if let Ok(_) = mount_functionfs("mtp", "/dev/mtp") {
+                if let Ok(_) = sysfs_mount_functionfs("mtp", "/dev/mtp") {
                     println!("Gadget FunctionFS mounted: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to mount gadget FunctionFS: {}", new_gadget.name);
