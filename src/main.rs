@@ -24,6 +24,7 @@ use std::string::String;
 mod gadget;
 mod sysfs;
 mod udc;
+mod service;
 
 /*use gadget::ConfigFsGadget;*/
 use udc::discover_udcs;

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::fs::{DirEntry,read_dir};
-use std::process::Command;
 use crate::sysfs::{sysfs_read, sysfs_mount_functionfs, sysfs_umount_functionfs};
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
+use crate::service::{service_start, service_stop};
 
 const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
@@ -48,50 +48,6 @@ pub fn discover_udcs() -> Vec<String> {
     }
 
     return udcs;
-}
-
-pub fn start_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result;
-
-    /* Systemd */
-    if PathBuf::from("/run/systemd").exists() {
-        result = Command::new("systemctl").args(["start", service]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start systemd service: {}", service).into());
-        }
-    /* OpenRC */
-    } else if PathBuf::from("/etc/rc.conf").exists() {
-        result = Command::new("rc-service").args([service, "start"]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start OpenRC service: {}", service).into());
-        }
-    } else {
-        return Err("Unsupported init system, cannot start service".into());
-    }
-
-    return Ok(())
-}
-
-pub fn stop_service(service: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result;
-
-    /* Systemd */
-    if PathBuf::from("/run/systemd").exists() {
-        result = Command::new("systemctl").args(["stop", service]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to stop systemd service: {}", service).into());
-        }
-    /* OpenRC */
-    } else if PathBuf::from("/etc/rc.conf").exists() {
-        result = Command::new("rc-service").args([service, "stop"]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to stop OpenRC service: {}", service).into());
-        }
-    } else {
-        return Err("Unsupported init system, cannot stop service".into());
-    }
-
-    return Ok(())
 }
 
 impl UDC {
@@ -196,14 +152,14 @@ impl UDC {
                      */
                     match udc.mode {
                         UDCMode::Developer => {
-                            let _ = stop_service("usb-moded-developer-mode");
+                            let _ = service_stop("usb-moded-developer-mode");
                         },
                         UDCMode::Tethering => {
-                            let _ = stop_service("usb-moded-tethering-mode");
+                            let _ = service_stop("usb-moded-tethering-mode");
                         },
                         UDCMode::MTP => {
                             /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                            let _ = stop_service("usb-moded-mtp-mode");
+                            let _ = service_stop("usb-moded-mtp-mode");
                             let _ = sysfs_umount_functionfs("/dev/mtp");
                         }
                         _ => {
@@ -238,14 +194,14 @@ impl UDC {
              */
             match udc.mode {
                 UDCMode::Developer => {
-                    let _ = stop_service("usb-moded-developer-mode");
+                    let _ = service_stop("usb-moded-developer-mode");
                 },
                 UDCMode::Tethering => {
-                    let _ = stop_service("usb-moded-tethering-mode");
+                    let _ = service_stop("usb-moded-tethering-mode");
                 },
                 UDCMode::MTP => {
                     /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                    let _ = stop_service("usb-moded-mtp-mode");
+                    let _ = service_stop("usb-moded-mtp-mode");
                     let _ = sysfs_umount_functionfs("/dev/mtp");
                 }
                 _ => {
@@ -272,7 +228,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
-                if let Ok(_) = start_service("usb-moded-developer-mode") {
+                if let Ok(_) = service_start("usb-moded-developer-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
@@ -295,7 +251,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
-                if let Ok(_) = start_service("usb-moded-tethering-mode") {
+                if let Ok(_) = service_start("usb-moded-tethering-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
@@ -319,7 +275,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
-                if let Ok(_) = start_service("usb-moded-mtp-mode") {
+                if let Ok(_) = service_start("usb-moded-mtp-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
