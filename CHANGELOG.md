@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- USB Role Switcher support to enable host mode functionality.
+
 ### Changed
 - Move mounting functions from udc to sysfs.
 - Move service control from udc to service.

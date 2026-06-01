@@ -95,7 +95,7 @@ impl UDC {
         }
 
         /* Prepare mode switch by creating new gadget with all configuration */
-        println!("Preparing mode switch");
+        println!("Preparing gadget mode switch");
         let name;
         let binding = sysfs_read(PathBuf::from(DEVICE_TREE_BASE_PATH).join(COMPATIBLE_NODE))?;
         let serialnumber = binding.split("\0").collect::<Vec<&str>>().first().map_or("usb-signaller", |v| v);
@@ -171,6 +171,7 @@ impl UDC {
                     let _ = ConfigFsGadget::disable(gadget.name.as_str());
                     ConfigFsGadget::delete(gadget.name.as_str())?;
                 }
+
                 return Ok(UDC::load(&udc.name)?);
             },
             UDCMode::Unknown => {
@@ -217,6 +218,7 @@ impl UDC {
         println!("Launching userspace services and enable new gadget");
         match mode {
             UDCMode::Developer => {
+                /* Enable gadget first */
                 if let Ok(_) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
@@ -228,6 +230,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
+                /* Start userspace service */
                 if let Ok(_) = service_start("usb-moded-developer-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
@@ -240,6 +243,7 @@ impl UDC {
                 }
             },
             UDCMode::Tethering => {
+                /* Enable gadget first */
                 if let Ok(_) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
@@ -251,6 +255,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
+                /* Start userspace service */
                 if let Ok(_) = service_start("usb-moded-tethering-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
@@ -275,6 +280,7 @@ impl UDC {
                     return Ok(new_udc);
                 }
 
+                /* Start userspace service */
                 if let Ok(_) = service_start("usb-moded-mtp-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
@@ -319,8 +325,6 @@ impl UDC {
         let mut mode = UDCMode::Charging;
         let enabled;
         let mut gadget = None;
-
-        println!("Loading UDC: {}", udc_name);
 
         /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
         enabled = Self::is_enabled(udc_name)?;
