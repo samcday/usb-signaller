@@ -11,7 +11,8 @@ usb-signaller has a usb-moded compatible DBus interface, but is reimplemented in
 - [x] Clear logging
 - [x] Handle missing kernel drivers such as chargers, including false prompts.
 - [x] Should not depend on a specific node like usb-moded does (`/sys/class/power_supply/usb`)
-- [] USB role switching support
+- [x] USB role switching support
+- [ ] Universal cable detection
 
 ## Build
 
