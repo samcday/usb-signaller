@@ -44,6 +44,11 @@ the following init systems are supported:
 - systemd
 - OpenRC
 
+## DBus API
+
+The same DBus API as [usb-moded](https://github.com/sailfishos/usb-moded) is used in usb-signaller.
+The DBus API XML file can be found [here](https://github.com/sailfishos/usb-moded/blob/master/src/com.meego.usb_moded.xml).
+
 ## License
 
 Available under the [GPLv3 license](./LICENSE).<br>

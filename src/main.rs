@@ -28,7 +28,6 @@ mod udc;
 mod urs;
 mod service;
 
-/*use gadget::ConfigFsGadget;*/
 use udc::discover_udcs;
 use urs::discover_urss;
 use crate::urs::URS;
@@ -274,8 +273,6 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
     crossroads.serve(&connection)?;
     unreachable!()
 }
-
-// https://github.com/sailfishos/usb-moded/blob/master/src/com.meego.usb_moded.xml
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut has_hardware: bool = false;
