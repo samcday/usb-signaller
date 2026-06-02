@@ -1,21 +1,21 @@
 /*
-   This example is a WIP demo of the "Crossroads" module, successor of the "Tree" module.
+ * usb-signaller: replacement for usb-moded on mainline Linux Mobile devices
+ * Copyright (C) 2026 Dylan Van Assche
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 
-   This example creates a D-Bus server with the following functionality:
-   It registers the "com.example.dbustest" name, creates a "/hello" object path,
-   which has an "com.example.dbustest" interface.
-
-   The interface has a "Hello" method (which takes no arguments and returns a string),
-   and a "HelloHappened" signal (with a string argument) which is sent every time
-   someone calls the "Hello" method.
-
-   When you run this example, you can test it with this command:
-       dbus-send --print-reply --dest=com.example.dbustest /hello com.example.dbustest.Hello string:MyName
-
-   You should see output like this:
-       method return time=1667227809.834235 sender=:1.1620 -> destination=:1.1628 serial=7 reply_serial=2
-       string "Hello MyName! This API has been used 3 times."
-*/
 use dbus::blocking::Connection;
 use dbus_crossroads::{Crossroads, Context};
 use std::error::Error;
