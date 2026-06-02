@@ -48,7 +48,7 @@ the following init systems are supported:
 ## DBus API
 
 The same DBus API as [usb-moded](https://github.com/sailfishos/usb-moded) is used in usb-signaller.
-The DBus API XML file can be found [here](https://github.com/sailfishos/usb-moded/blob/master/src/com.meego.usb_moded.xml).
+The DBus API config file can be found [here](./com.meego.usb_moded.conf).
 
 ## License
 
