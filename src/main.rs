@@ -27,6 +27,7 @@ mod sysfs;
 mod udc;
 mod urs;
 mod service;
+mod utils;
 
 use udc::discover_udcs;
 use urs::discover_urss;

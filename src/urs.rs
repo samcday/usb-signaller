@@ -16,13 +16,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::fs::DirEntry;
 use std::path::PathBuf;
-use std::fs::read_dir;
 use std::thread;
 use std::time::Duration;
 use crate::udc::UDC;
 use crate::sysfs::{sysfs_read, sysfs_write};
+use crate::utils::{dir_entries};
 
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
 const USB_ROLE_PATH: &str = "usb_role";
@@ -47,114 +46,74 @@ pub enum URSRole {
 pub fn discover_urss() -> Vec<String> {
     let mut urss: Vec<String> = vec!();
 
-    if let Ok(entries) = read_dir(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
-        for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-            if let Some(dir_entry) = entry.path().file_name() {
-                if let Some(name) = dir_entry.to_str() {
-                    urss.push(String::from(name));
-                }
-            }
-        }
+    for entry in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
+        urss.push(entry);
     }
 
     return urss;
 }
 
 impl URS {
+    fn wait_for_role(switch_name: &str, role: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let mut count = 0;
+
+        println!("Waiting for USB role: {}", role);
+
+        loop {
+            let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
+            if value == role {
+                break;
+            }
+
+            if count >= 10 {
+                return Err(format!("Timeout waiting for USB role {}!", role).into());
+            }
+            count += 1;
+            thread::sleep(Duration::from_millis(250));
+        }
+
+        println!("Role activated: {}", role);
+
+        return Ok(());
+    }
+
     pub fn set_role(role: &URSRole) -> Result<Self, Box<dyn std::error::Error>> {
-        println!("USB role: {:?}", role);
-        if let Ok(entries) = read_dir(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(switch_name) = dir_entry.to_str() {
-                        /* Read current role */
-                        let current_role = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
-                        match current_role.as_str() {
-                            "host" => {
-                                match role {
-                                    URSRole::Host => { eprintln!("Already in host mode"); return Ok(URS::load(switch_name)?); }
-                                    URSRole::Device | URSRole::Unknown => {
-                                        println!("Switching from host to device role");
-                                        sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE), "device")?;
+        println!("Setting USB role: {:?}", role);
 
-                                        /* Wait  */
-                                        let mut count = 0;
-                                        loop {
-                                            let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
-                                            if value == "device" {
-                                                break;
-                                            }
+        for switch_name in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
+            /* Read current role */
+            let current_role = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE))?;
+            match current_role.as_str() {
+                "host" => {
+                    match role {
+                        URSRole::Host => { eprintln!("Already in host mode"); return Ok(URS::load(&switch_name)?); }
+                        URSRole::Device | URSRole::Unknown => {
+                            println!("Switching from host to device role");
+                            sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE), "device")?;
+                            Self::wait_for_role(&switch_name, "device")?;
 
-                                            if count >= 10 {
-                                                return Err("Timeout waiting for device mode!".into());
-                                            }
-                                            count += 1;
-                                            thread::sleep(Duration::from_millis(1000));
-                                        }
-                                        /* Wait until UDC appears */
-                                        /*println!("Waiting for UDC to appear");
-                                        let mut count = 0;
-                                        while !PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(DEVICE_PATH).join(UDC_PATH).exists() {
-                                            if count >= 10 {
-                                                return Err("Timeout waiting for host mode!".into());
-                                            }
-                                            count += 1;
-                                            thread::sleep(Duration::from_millis(1000));
-                                        }*/
-                                        println!("Device role active");
-
-                                        return Ok(URS::load(switch_name)?);
-                                    }
-                                }
-                            },
-                            "device" => {
-                                match role {
-                                    URSRole::Device => { eprintln!("Already in device mode"); return Ok(URS::load(switch_name)?); }
-                                    URSRole::Host | URSRole::Unknown => {
-                                        println!("Switching from device to host role");
-                                        sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE), "host")?;
-
-
-                                        /* Wait  */
-                                        println!("Waiting for UDC to disappear");
-                                        let mut count = 0;
-                                        loop {
-                                            let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
-                                            if value == "host" {
-                                                break;
-                                            }
-
-                                            if count >= 10 {
-                                                return Err("Timeout waiting for host mode!".into());
-                                            }
-                                            count += 1;
-                                            thread::sleep(Duration::from_millis(1000));
-                                        }
-                                        /* Wait until UDC disappears */
-                                        /*println!("Waiting for UDC to disappear");
-                                        let mut count = 0;
-                                        while PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(DEVICE_PATH).join(UDC_PATH).exists() {
-                                            if count >= 10 {
-                                                return Err("Timeout waiting for host mode!".into());
-                                            }
-                                            count += 1;
-                                            thread::sleep(Duration::from_millis(1000));
-                                        }*/
-                                        println!("Host role active");
-
-                                        return Ok(URS::load(switch_name)?);
-                                    }
-                                }
-                            },
-                            _ => {
-                                eprintln!("Unknown role: {}", current_role)
-                            }
+                            return Ok(URS::load(&switch_name)?);
                         }
-
-                        return Ok(URS::load(switch_name)?);
                     }
+                },
+                "device" => {
+                    match role {
+                        URSRole::Device => { eprintln!("Already in device mode"); return Ok(URS::load(&switch_name)?); }
+                        URSRole::Host | URSRole::Unknown => {
+                            println!("Switching from device to host role");
+                            sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE), "host")?;
+                            Self::wait_for_role(&switch_name, "host")?;
+
+                            return Ok(URS::load(&switch_name)?);
+                        }
+                    }
+                },
+                _ => {
+                    eprintln!("Unknown role: {}", current_role);
                 }
             }
+
+            return Ok(URS::load(&switch_name)?);
         }
 
         /* If no usb role switcher has been found for UDC, return false */
@@ -176,15 +135,9 @@ impl URS {
 
         /* Load UDC in Device role associated with USB Role Switcher, UHCs are not loaded since they are not devices on its own */
         if role == URSRole::Device {
-            if let Ok(entries) = read_dir(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switcher_name).join(DEVICE_PATH).join(UDC_PATH)) {
-                for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                    if let Some(dir_entry) = entry.path().file_name() {
-                        if let Some(name) = dir_entry.to_str() {
-                            udc = UDC::load(name).ok();
-                            break;
-                        }
-                    }
-                }
+            for entry in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switcher_name).join(DEVICE_PATH).join(UDC_PATH)) {
+                udc = UDC::load(&entry).ok();
+                break;
             }
         }
 

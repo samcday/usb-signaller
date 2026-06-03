@@ -17,11 +17,11 @@
  */
 
 use std::path::PathBuf;
-use std::fs::{DirEntry,read_dir};
 use crate::sysfs::{sysfs_read, sysfs_mount_functionfs, sysfs_umount_functionfs};
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
 use crate::service::{service_start, service_stop};
+use crate::utils::{dir_entries};
 
 const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
@@ -55,14 +55,8 @@ pub enum UDCMode {
 pub fn discover_udcs() -> Vec<String> {
     let mut udcs: Vec<String> = vec!();
 
-    if let Ok(entries) = read_dir(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH)) {
-        for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-            if let Some(dir_entry) = entry.path().file_name() {
-                if let Some(name) = dir_entry.to_str() {
-                    udcs.push(String::from(name));
-                }
-            }
-        }
+    for entry in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH)) {
+        udcs.push(entry);
     }
 
     return udcs;
