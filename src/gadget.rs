@@ -15,12 +15,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-use crate::sysfs::{sysfs_read, sysfs_write, sysfs_mkdir, sysfs_symlink, sysfs_rm};
 use std::path::PathBuf;
 use std::fs::read_dir;
 use std::fs::DirEntry;
 use std::thread;
 use std::time::Duration;
+use crate::sysfs::{sysfs_read, sysfs_write, sysfs_mkdir, sysfs_symlink, sysfs_rm};
+use crate::utils::dir_entries;
 
 const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
@@ -66,21 +67,13 @@ pub struct ConfigFsGadgetFunction {
     pub name: String
 }
 
-pub fn discover_gadgets() -> Vec<ConfigFsGadget> {
-    let mut gadgets: Vec<ConfigFsGadget> = vec!();
+pub fn discover_gadgets() -> Vec<String> {
+    let mut gadgets: Vec<String> = vec!();
 
-    if let Ok(entries) = read_dir(PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH)) {
-        for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-            if let Some(dir_entry) = entry.path().file_name() {
-                if let Some(name) = dir_entry.to_str() {
-                    if let Ok(gadget) = ConfigFsGadget::load(name) {
-                        gadgets.push(gadget);
-                    }
-                }
-            }
-        }
+    for entry in dir_entries(PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH)) {
+        gadgets.push(entry);
     }
-    
+
     return gadgets;
 }
 
@@ -94,16 +87,10 @@ impl ConfigFsGadget {
     fn discover_functions(gadget_name: &str) -> Vec<ConfigFsGadgetFunction> {
         let mut functions: Vec<ConfigFsGadgetFunction> = vec!();
 
-        if let Ok(entries) = read_dir(PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH).join(gadget_name).join(FUNCTIONS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(function_name) = dir_entry.to_str() {
-                        functions.push(ConfigFsGadgetFunction {
-                            name: function_name.to_string()
-                        })
-                    }
-                }
-            }
+        for entry in dir_entries(PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH).join(gadget_name).join(FUNCTIONS_PATH)) {
+            functions.push(ConfigFsGadgetFunction {
+                name: entry.to_string()
+            })
         }
 
         return functions;
@@ -112,40 +99,39 @@ impl ConfigFsGadget {
     fn discover_configurations(gadget_name: &str) -> Vec<ConfigFsGadgetConfiguration> {
         let mut configurations: Vec<ConfigFsGadgetConfiguration> = vec!();
 
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(config_name) = dir_entry.to_str() {
-                        let functions: Vec<ConfigFsGadgetFunction> = Self::discover_functions(gadget_name).into_iter().filter_map(|f| Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(&f.name).exists().then_some(f)).collect::<Vec<ConfigFsGadgetFunction>>();
-                        let Ok(configuration) = sysfs_read(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(CONFIGURATION_NODE)) else { continue };
+        for entry in dir_entries(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
+            let functions: Vec<ConfigFsGadgetFunction> = Self::discover_functions(gadget_name).into_iter().filter_map(|f| Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry).join(&f.name).exists().then_some(f)).collect::<Vec<ConfigFsGadgetFunction>>();
+            let Ok(configuration) = sysfs_read(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry).join(STRINGS_PATH).join(LANGUAGE_PATH).join(CONFIGURATION_NODE)) else { continue };
 
-                        configurations.push(ConfigFsGadgetConfiguration {
-                            name: config_name.to_string(),
-                            configuration: configuration,
-                            functions: functions
-                        })
-                    }
-                }
-            }
+            configurations.push(ConfigFsGadgetConfiguration {
+                name: entry.to_string(),
+                configuration: configuration,
+                functions: functions
+            })
         }
 
         return configurations;
+    }
+
+    fn wait_for_state(udc_name: &str, state: &str) -> Result<(), Box<dyn std::error::Error>> {
+        for _n in 1..40 {
+            let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(udc_name).join(STATE_NODE))?;
+            if value == state {
+                return Ok(())
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+
+        return Err(format!("Enabling/Disabling gadget failed, UDC did not enter '{}' mode after 10s", state).into());
     }
 
     pub fn enable(gadget_name: &str, udc_name: &str) -> Result<(), Box<dyn std::error::Error>> {
         sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), udc_name)?;
 
         /* Block until UDC enters 'configured' mode before gadget is considered enabled */
-        for _n in 1..10 {
-            let state = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(udc_name).join(STATE_NODE))?;
-            if state == "configured" {
-                return Ok(())
-            }
-            thread::sleep(Duration::from_millis(1000));
-        }
+        Self::wait_for_state(udc_name, "configured")?;
 
-        return Err("Enabling gadget failed, UDC did not enter 'configured' mode after 10s".into());
-
+        return Ok(());
     }
 
     pub fn disable(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -153,15 +139,9 @@ impl ConfigFsGadget {
         sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), "\n")?;
 
         /* Block until UDC enters 'not attached' mode before gadget is considered disabled */
-        for _n in 1..10 {
-            let state = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(&udc_name).join(STATE_NODE))?;
-            if state == "not attached" {
-                return Ok(())
-            }
-            thread::sleep(Duration::from_millis(1000));
-        }
+        Self::wait_for_state(&udc_name, "not attached")?;
 
-        return Err("Disabling gadget failed, UDC did not enter 'not attached' mode after 10s".into());
+        return Ok(());
     }
 
     pub fn create(gadget_name: &str, id_vendor: u16, id_product: u16, manufacturer: &str, product: &str, serialnumber: &str, default_function: &str, configuration_description: &str) -> Result<Self, Box<dyn std::error::Error>> {
@@ -222,49 +202,31 @@ impl ConfigFsGadget {
 
     pub fn delete(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
         /* Remove configuration, linked functions, and configuration strings */
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(config_name) = dir_entry.to_str() {
-                        /* Configuration strings */
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(STRINGS_PATH).join(LANGUAGE_PATH))?;
+        for entry in dir_entries(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
+            /* Configuration strings */
+            sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry).join(STRINGS_PATH).join(LANGUAGE_PATH))?;
 
-                        /* Functions are symlinked into a configuration, remove them */
-                        if let Ok(subentries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name)) {
-                            for subentry in subentries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                                if subentry.path().is_symlink() {
-                                    sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name).join(subentry.path()))?;
-                                }
-                            }
-                        }
-
-                        /* Configuration */
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(config_name))?;
+            /* Functions are symlinked into a configuration, remove them */
+            if let Ok(subentries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry)) {
+                for subentry in subentries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                    if subentry.path().is_symlink() {
+                        sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry).join(subentry.path()))?;
                     }
                 }
             }
+
+            /* Configuration */
+            sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry))?;
         }
 
         /* Remove functions */
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(function_name) = dir_entry.to_str() {
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(function_name))?;
-                    }
-                }
-            }
+        for entry in dir_entries(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH)) {
+            sysfs_rm(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(&entry))?;
         }
 
         /* Remove gadget strings */
-        if let Ok(entries) = read_dir(Self::configfs_base_path(gadget_name).join(STRINGS_PATH)) {
-            for entry in entries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
-                if let Some(dir_entry) = entry.path().file_name() {
-                    if let Some(language) = dir_entry.to_str() {
-                        sysfs_rm(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(language))?;
-                    }
-                }
-            }
+        for entry in dir_entries(Self::configfs_base_path(gadget_name).join(STRINGS_PATH)) {
+            sysfs_rm(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(&entry))?;
         }
 
         /* Remove gadget */

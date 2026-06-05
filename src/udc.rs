@@ -344,6 +344,7 @@ impl UDC {
         /* Try to find a gadget assigned to the UDC, if enabled */
         if enabled {
             for entry in discover_gadgets() {
+                let entry = ConfigFsGadget::load(&entry)?; 
                 if udc_name == entry.udc {
                     if entry.enabled {
                         /* USB Ethernet NCM gadget */

@@ -55,26 +55,17 @@ pub fn discover_urss() -> Vec<String> {
 
 impl URS {
     fn wait_for_role(switch_name: &str, role: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let mut count = 0;
-
-        println!("Waiting for USB role: {}", role);
-
-        loop {
+        for _n in 1..40 {
             let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
             if value == role {
-                break;
+                println!("Role activated: {}", role);
+                return Ok(());
             }
 
-            if count >= 10 {
-                return Err(format!("Timeout waiting for USB role {}!", role).into());
-            }
-            count += 1;
             thread::sleep(Duration::from_millis(250));
         }
 
-        println!("Role activated: {}", role);
-
-        return Ok(());
+        return Err(format!("Switching USB role failed, URS did not report '{}' role after 10s", role).into());
     }
 
     pub fn set_role(role: &URSRole) -> Result<Self, Box<dyn std::error::Error>> {
