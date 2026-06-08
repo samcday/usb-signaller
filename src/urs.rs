@@ -22,6 +22,7 @@ use std::time::Duration;
 use crate::udc::UDC;
 use crate::sysfs::{sysfs_read, sysfs_write};
 use crate::utils::{dir_entries};
+use crate::gadget::{discover_gadgets, ConfigFsGadget};
 
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
 const USB_ROLE_PATH: &str = "usb_role";
@@ -56,13 +57,12 @@ pub fn discover_urss() -> Vec<String> {
 impl URS {
     fn wait_for_role(switch_name: &str, role: &str) -> Result<(), Box<dyn std::error::Error>> {
         for _n in 1..40 {
+            thread::sleep(Duration::from_millis(250));
             let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
             if value == role {
                 println!("Role activated: {}", role);
                 return Ok(());
             }
-
-            thread::sleep(Duration::from_millis(250));
         }
 
         return Err(format!("Switching USB role failed, URS did not report '{}' role after 10s", role).into());
@@ -94,6 +94,11 @@ impl URS {
                             println!("Switching from device to host role");
                             sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE), "host")?;
                             Self::wait_for_role(&switch_name, "host")?;
+
+                            println!("Cleaning up gadgets after switch to host role");
+                            for gadget_name in discover_gadgets() {
+                                ConfigFsGadget::delete(gadget_name.as_str())?;
+                            }
 
                             return Ok(URS::load(&switch_name)?);
                         }

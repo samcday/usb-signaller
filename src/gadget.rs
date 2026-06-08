@@ -115,11 +115,11 @@ impl ConfigFsGadget {
 
     fn wait_for_state(udc_name: &str, state: &str) -> Result<(), Box<dyn std::error::Error>> {
         for _n in 1..40 {
+            thread::sleep(Duration::from_millis(250));
             let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(udc_name).join(STATE_NODE))?;
             if value == state {
                 return Ok(())
             }
-            thread::sleep(Duration::from_millis(250));
         }
 
         return Err(format!("Enabling/Disabling gadget failed, UDC did not enter '{}' mode after 10s", state).into());

@@ -189,23 +189,21 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 println!("ℹ️  DBus: mode_request()");
                 /* Search for USB Role Switcher */
                 for name in discover_urss().iter() {
-                    println!("Found URS: {}", name);
                     if let Ok(urs) = URS::load(name) {
                         let role = urs.role;
-
-                        println!("Loaded URS: {}", urs.name);
-                        println!("URS: {:?}", role);
+                        println!("Loaded URS: {} ({:?})", urs.name, role);
 
                         match role {
                             /* Host role has no additional modes */
                             URSRole::Host => return Ok(("host_mode",)),
                             /* Load UDC associated with URS in device role */
                             URSRole::Device => {
-                                println!("URC UDC: {:?}", urs.udc);
                                 if let Some(udc) = urs.udc {
                                     let mode = udc.mode;
                                     println!("URS Device UDC: {:?}", mode);
                                     return Ok((udcmode_to_string(mode),));
+                                } else {
+                                    eprintln!("URS Device has no UDC assigned");
                                 }
                             }
                             URSRole::Unknown => {
