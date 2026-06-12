@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Move mounting functions from udc to sysfs.
 - Move service control from udc to service.
+- Updated distro scripts.
 
 ## [0.2.0] - 2026-05-14
 
