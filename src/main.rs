@@ -103,7 +103,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 }
 
                 /* USB Role Switcher */
-                for name in discover_urss().iter() {
+                for name in &discover_urss() {
                     if URS::load(name).is_ok() {
                         let role: URSRole;
 
@@ -143,7 +143,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 
 
                 /* Apply the mode to discovered UDCs */
-                for name in discover_udcs().iter() {
+                for name in &discover_udcs() {
                     if let Ok(udc) = UDC::load(name) {
                         let result = UDC::set_mode(udc, target_mode.clone());
                         if let Ok(udc) = result {
@@ -188,7 +188,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
             move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
                 println!("ℹ️  DBus: mode_request()");
                 /* Search for USB Role Switcher */
-                for name in discover_urss().iter() {
+                for name in &discover_urss() {
                     if let Ok(urs) = URS::load(name) {
                         let role = urs.role;
                         println!("Loaded URS: {} ({:?})", urs.name, role);
@@ -215,7 +215,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 }
 
                 /* No USB Role Switcher available, fallback to UDC only */
-                for name in discover_udcs().iter() {
+                for name in &discover_udcs() {
                     println!("Found UDC: {}", name);
                     if let Ok(udc) = UDC::load(name) {
                         let mode = udc.mode;
@@ -246,7 +246,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 let mut available_modes = String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
 
                 /* USB Role Switcher is required for host mode */
-                for name in discover_urss().iter() {
+                for name in &discover_urss() {
                     if URS::load(name).is_ok() {
                         available_modes.push_str(",host_mode");
                         break;
@@ -275,7 +275,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     /* USB Role Switcher hardware detection */
     println!("🔍 Discovering URSs");
-    for name in discover_urss().iter() {
+    for name in &discover_urss() {
         let urs = URS::load(name)?;
         println!(" - Name: {}", urs.name);
         println!("   Role: {:?}", urs.role);
@@ -288,7 +288,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     /* USB Device Controller hardware detection */
     println!("🔍 Discovering UDCs");
-    for name in discover_udcs().iter() {
+    for name in &discover_udcs() {
         let udc = UDC::load(name)?;
         println!(" - Name: {}", udc.name);
         println!("   Enabled: {}", udc.enabled);
@@ -299,11 +299,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("     Product: {} ({})", gadget.product, gadget.id_product);
             println!("     Serialnumber: {}", gadget.serialnumber);
             println!("     Functions:");
-            for function in gadget.functions.iter() {
+            for function in &gadget.functions {
                 println!("       - {}", function.name);
             }
             println!("     Configurations:");
-            for config in gadget.configs.iter() {
+            for config in &gadget.configs {
                 println!("       - {} ({})", config.name, config.configuration);
             }
         }
