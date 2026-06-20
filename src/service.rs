@@ -23,13 +23,13 @@ fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::E
     let result;
 
     /* Systemd */
-    if PathBuf::from("/run/systemd").exists() {
+    if PathBuf::from("/usr/bin/systemctl").exists() {
         result = Command::new("systemctl").args([command, service]).output();
         if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to start systemd service: {}", service).into());
         }
     /* OpenRC */
-    } else if PathBuf::from("/etc/rc.conf").exists() {
+    } else if PathBuf::from("/usr/bin/rc-service").exists() {
         result = Command::new("rc-service").args([service, command]).output();
         if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to start OpenRC service: {}", service).into());
