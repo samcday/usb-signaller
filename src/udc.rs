@@ -184,7 +184,7 @@ impl UDC {
                     ConfigFsGadget::delete(gadget.name.as_str())?;
                 }
 
-                return Ok(UDC::load(&udc.name)?);
+                return UDC::load(&udc.name);
             },
             UDCMode::Unknown => {
                 return Err("Cannot set UDC to mode 'Unknown'".into());

@@ -77,19 +77,19 @@ impl URS {
             match current_role.as_str() {
                 "host" => {
                     match role {
-                        URSRole::Host => { eprintln!("Already in host mode"); return Ok(URS::load(&switch_name)?); }
+                        URSRole::Host => { eprintln!("Already in host mode"); return URS::load(&switch_name); }
                         URSRole::Device | URSRole::Unknown => {
                             println!("Switching from host to device role");
                             sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE), "device")?;
                             Self::wait_for_role(&switch_name, "device")?;
 
-                            return Ok(URS::load(&switch_name)?);
+                            return URS::load(&switch_name);
                         }
                     }
                 },
                 "device" => {
                     match role {
-                        URSRole::Device => { eprintln!("Already in device mode"); return Ok(URS::load(&switch_name)?); }
+                        URSRole::Device => { eprintln!("Already in device mode"); return URS::load(&switch_name); }
                         URSRole::Host | URSRole::Unknown => {
                             println!("Switching from device to host role");
                             sysfs_write(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(&switch_name).join(ROLE_NODE), "host")?;
@@ -100,7 +100,7 @@ impl URS {
                                 ConfigFsGadget::delete(gadget_name.as_str())?;
                             }
 
-                            return Ok(URS::load(&switch_name)?);
+                            return URS::load(&switch_name);
                         }
                     }
                 },
@@ -109,7 +109,7 @@ impl URS {
                 }
             }
 
-            return Ok(URS::load(&switch_name)?);
+            return URS::load(&switch_name);
         }
 
         /* If no usb role switcher has been found for UDC, return false */
