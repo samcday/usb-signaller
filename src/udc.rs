@@ -231,7 +231,7 @@ impl UDC {
         match mode {
             UDCMode::Developer => {
                 /* Enable gadget first */
-                if let Ok(_) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
@@ -243,7 +243,7 @@ impl UDC {
                 }
 
                 /* Start userspace service */
-                if let Ok(_) = service_start("usb-moded-developer-mode") {
+                if let Ok(()) = service_start("usb-moded-developer-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
@@ -256,7 +256,7 @@ impl UDC {
             },
             UDCMode::Tethering => {
                 /* Enable gadget first */
-                if let Ok(_) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
@@ -268,7 +268,7 @@ impl UDC {
                 }
 
                 /* Start userspace service */
-                if let Ok(_) = service_start("usb-moded-tethering-mode") {
+                if let Ok(()) = service_start("usb-moded-tethering-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
@@ -281,7 +281,7 @@ impl UDC {
             },
             UDCMode::MTP => {
                 /* FunctionFS requires to mount first before the daemon starts */
-                if let Ok(_) = sysfs_mount_functionfs("mtp", "/dev/mtp") {
+                if let Ok(()) = sysfs_mount_functionfs("mtp", "/dev/mtp") {
                     println!("Gadget FunctionFS mounted: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to mount gadget FunctionFS: {}", new_gadget.name);
@@ -293,7 +293,7 @@ impl UDC {
                 }
 
                 /* Start userspace service */
-                if let Ok(_) = service_start("usb-moded-mtp-mode") {
+                if let Ok(()) = service_start("usb-moded-mtp-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to start userspace service: {}", new_gadget.name);
@@ -305,7 +305,7 @@ impl UDC {
                 }
 
                 /* Enable gadget now */
-                if let Ok(_) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     println!("Gadget enabled: {}", new_gadget.name);
                 } else {
                     eprintln!("Failed to enable gadget: {}", new_gadget.name);
