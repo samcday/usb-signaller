@@ -79,9 +79,7 @@ pub fn discover_gadgets() -> Vec<String> {
 
 impl ConfigFsGadget {
     fn configfs_base_path(name: &str) -> PathBuf {
-        let base_path = PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH).join(name);
-
-        return base_path;
+        return PathBuf::from(CONFIGFS_BASE_PATH).join(USB_GADGET_PATH).join(name);
     }
 
     fn discover_functions(gadget_name: &str) -> Vec<ConfigFsGadgetFunction> {
