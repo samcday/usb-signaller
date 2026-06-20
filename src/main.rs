@@ -105,12 +105,10 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 /* USB Role Switcher */
                 for name in &discover_urss() {
                     if URS::load(name).is_ok() {
-                        let role: URSRole;
-
-                        match mode.as_str() {
-                            "host_mode" => { role = URSRole::Host },
-                            _ => { role = URSRole::Device }
-                        }
+                        let role = match mode.as_str() {
+                            "host_mode" => { URSRole::Host },
+                            _ => { URSRole::Device }
+                        };
 
                         /* Configure role */
                         if let Ok(urs) = URS::set_role(&role) {

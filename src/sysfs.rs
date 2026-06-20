@@ -23,8 +23,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result_mount;
-
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS already mounted at: {path}, cannot mount");
@@ -42,7 +40,7 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn 
     let _ = sysfs_mkdir(PathBuf::from(path));
 
     /* Perform actual mount */
-    result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
+    let result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
     if result_mount.is_err() || !result_mount?.status.success() {
         return Err(format!("Unable to mount FunctionFS at: {path}").into());
     }
@@ -51,9 +49,6 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn 
 }
 
 pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result_umount;
-    let result_rm;
-
     /* Cannot unmount if FunctionFS was not mounted before */
     if !PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS not mounted at: {path}, cannot unmount");
@@ -68,13 +63,13 @@ pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Err
     }
 
     /* Umount */
-    result_umount = Command::new("umount").args([path]).output();
+    let result_umount = Command::new("umount").args([path]).output();
     if result_umount.is_err() || !result_umount?.status.success() {
         return Err(format!("Unable to umount FunctionFS at: {path}").into());
     }
 
     /* Remove mount directory */
-    result_rm = sysfs_rm(PathBuf::from(path));
+    let result_rm = sysfs_rm(PathBuf::from(path));
     if result_rm.is_err() {
         return Err(format!("Unable to remove FunctionFS mount directory: {path}").into());
     }

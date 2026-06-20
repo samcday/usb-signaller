@@ -118,16 +118,15 @@ impl URS {
 
     pub fn load(switcher_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let mut udc: Option<UDC> = None;
-        let role: URSRole;
 
         /* Read current role */
         let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switcher_name).join(ROLE_NODE))?;
-        match value.as_str() {
-            "device" => { role = URSRole::Device },
-            "host" => { role = URSRole::Host },
-            "none" => { role = URSRole::Unknown },
+        let role = match value.as_str() {
+            "device" => { URSRole::Device },
+            "host" => { URSRole::Host },
+            "none" => { URSRole::Unknown },
             _ => unreachable!("USB role mode is invalid: {}", value)
-        }
+        };
 
         /* Load UDC in Device role associated with USB Role Switcher, UHCs are not loaded since they are not devices on its own */
         if role == URSRole::Device {

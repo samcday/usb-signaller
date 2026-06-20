@@ -335,11 +335,10 @@ impl UDC {
 
     pub fn load(udc_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let mut mode = UDCMode::Charging;
-        let enabled;
         let mut gadget = None;
 
         /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
-        enabled = Self::is_enabled(udc_name)?;
+        let enabled = Self::is_enabled(udc_name)?;
 
         /* Try to find a gadget assigned to the UDC, if enabled */
         if enabled {
