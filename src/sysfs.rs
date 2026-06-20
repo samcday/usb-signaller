@@ -27,7 +27,7 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn 
 
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS already mounted at: {}, cannot mount", path);
+        eprintln!("FunctionFS already mounted at: {path}, cannot mount");
 
         /* Maybe the mount dir still exists, try to remove it */
         if PathBuf::from(path).exists() {
@@ -44,7 +44,7 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn 
     /* Perform actual mount */
     result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
     if result_mount.is_err() || !result_mount?.status.success() {
-        return Err(format!("Unable to mount FunctionFS at: {}", path).into());
+        return Err(format!("Unable to mount FunctionFS at: {path}").into());
     }
 
     return Ok(());
@@ -56,7 +56,7 @@ pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Err
 
     /* Cannot unmount if FunctionFS was not mounted before */
     if !PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS not mounted at: {}, cannot unmount", path);
+        eprintln!("FunctionFS not mounted at: {path}, cannot unmount");
 
         /* Maybe the mount dir still exists, try to remove it */
         if PathBuf::from(path).exists() {
@@ -70,13 +70,13 @@ pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Err
     /* Umount */
     result_umount = Command::new("umount").args([path]).output();
     if result_umount.is_err() || !result_umount?.status.success() {
-        return Err(format!("Unable to umount FunctionFS at: {}", path).into());
+        return Err(format!("Unable to umount FunctionFS at: {path}").into());
     }
 
     /* Remove mount directory */
     result_rm = sysfs_rm(PathBuf::from(path));
     if result_rm.is_err() {
-        return Err(format!("Unable to remove FunctionFS mount directory: {}", path).into());
+        return Err(format!("Unable to remove FunctionFS mount directory: {path}").into());
     }
 
     return Ok(());

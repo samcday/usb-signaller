@@ -60,16 +60,16 @@ impl URS {
             thread::sleep(Duration::from_millis(250));
             let value = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH).join(switch_name).join(ROLE_NODE))?;
             if value == role {
-                println!("Role activated: {}", role);
+                println!("Role activated: {role}");
                 return Ok(());
             }
         }
 
-        return Err(format!("Switching USB role failed, URS did not report '{}' role after 10s", role).into());
+        return Err(format!("Switching USB role failed, URS did not report '{role}' role after 10s").into());
     }
 
     pub fn set_role(role: &URSRole) -> Result<Self, Box<dyn std::error::Error>> {
-        println!("Setting USB role: {:?}", role);
+        println!("Setting USB role: {role:?}");
 
         for switch_name in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
             /* Read current role */
@@ -105,7 +105,7 @@ impl URS {
                     }
                 },
                 _ => {
-                    eprintln!("Unknown role: {}", current_role);
+                    eprintln!("Unknown role: {current_role}");
                 }
             }
 

@@ -94,7 +94,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
             ("mode",),
             ("mode",),
             move |ctx: &mut Context, _data: &mut UsbSignaller, (mode,): (String,)| {
-                println!("ℹ️  DBus: set_mode({})", mode);
+                println!("ℹ️  DBus: set_mode({mode})");
 
                 /* Netboot mode may never be interrupted */
                 if mode == "netboot_mode" {
@@ -162,7 +162,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 
                             return Ok((return_str.to_string(),));
                         } else {
-                            eprintln!("UDC reconfiguring failed: {:?}", result);
+                            eprintln!("UDC reconfiguring failed: {result:?}");
                         }
                     }
                 }
@@ -200,7 +200,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                             URSRole::Device => {
                                 if let Some(udc) = urs.udc {
                                     let mode = udc.mode;
-                                    println!("URS Device UDC: {:?}", mode);
+                                    println!("URS Device UDC: {mode:?}");
                                     return Ok((udcmode_to_string(mode),));
                                 } else {
                                     eprintln!("URS Device has no UDC assigned");
@@ -216,7 +216,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
 
                 /* No USB Role Switcher available, fallback to UDC only */
                 for name in &discover_udcs() {
-                    println!("Found UDC: {}", name);
+                    println!("Found UDC: {name}");
                     if let Ok(udc) = UDC::load(name) {
                         let mode = udc.mode;
                         return Ok((udcmode_to_string(mode),));

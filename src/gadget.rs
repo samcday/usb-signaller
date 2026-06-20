@@ -122,7 +122,7 @@ impl ConfigFsGadget {
             }
         }
 
-        return Err(format!("Enabling/Disabling gadget failed, UDC did not enter '{}' mode after 10s", state).into());
+        return Err(format!("Enabling/Disabling gadget failed, UDC did not enter '{state}' mode after 10s").into());
     }
 
     pub fn enable(gadget_name: &str, udc_name: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -166,8 +166,8 @@ impl ConfigFsGadget {
         sysfs_symlink(Self::configfs_base_path(gadget_name).join(FUNCTIONS_PATH).join(default_function), Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(DEFAULT_CONFIG_PATH).join(default_function))?;
 
         /* Write properties */
-        sysfs_write(Self::configfs_base_path(gadget_name).join(ID_VENDOR_NODE), format!("{:#04x}", id_vendor).as_str())?;
-        sysfs_write(Self::configfs_base_path(gadget_name).join(ID_PRODUCT_NODE), format!("{:#04x}", id_product).as_str())?;
+        sysfs_write(Self::configfs_base_path(gadget_name).join(ID_VENDOR_NODE), format!("{id_vendor:#04x}").as_str())?;
+        sysfs_write(Self::configfs_base_path(gadget_name).join(ID_PRODUCT_NODE), format!("{id_product:#04x}").as_str())?;
         sysfs_write(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(MANUFACTURER_NODE), manufacturer)?;
         sysfs_write(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(PRODUCT_NODE), product)?;
         sysfs_write(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(SERIALNUMBER_NODE), serialnumber)?;

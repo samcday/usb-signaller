@@ -175,7 +175,7 @@ impl UDC {
                             let _ = sysfs_umount_functionfs("/dev/mtp");
                         }
                         _ => {
-                            println!("No service needs to be ended for mode {:?}", mode);
+                            println!("No service needs to be ended for mode {mode:?}");
                         }
                     }
 
@@ -218,7 +218,7 @@ impl UDC {
                     let _ = sysfs_umount_functionfs("/dev/mtp");
                 }
                 _ => {
-                    println!("No service needs to be ended for mode {:?}", mode);
+                    println!("No service needs to be ended for mode {mode:?}");
                 }
             }
 
@@ -317,7 +317,7 @@ impl UDC {
                 }
             }
             _ => {
-                println!("No service needs to be started for mode {:?}", mode);
+                println!("No service needs to be started for mode {mode:?}");
             }
         }
 
