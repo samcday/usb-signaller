@@ -42,14 +42,10 @@ fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::E
 }
 
 pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
-    service_run(service, "start")?;
-
-    return Ok(())
+    return service_run(service, "start");
 }
 
 pub fn service_stop(service: &str) -> Result<(), Box<dyn std::error::Error>> {
-    service_run(service, "stop")?;
-
-    return Ok(())
+    return service_run(service, "stop");
 }
 
