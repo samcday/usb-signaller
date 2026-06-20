@@ -139,8 +139,8 @@ impl URS {
 
         return Ok(Self {
             name: switcher_name.to_string(),
-            role: role,
-            udc: udc
+            role,
+            udc
         });
     }
 }

@@ -103,8 +103,8 @@ impl ConfigFsGadget {
 
             configurations.push(ConfigFsGadgetConfiguration {
                 name: entry.to_string(),
-                configuration: configuration,
-                functions: functions
+                configuration,
+                functions
             })
         }
 
@@ -186,13 +186,13 @@ impl ConfigFsGadget {
 
         return Ok(Self {
             name: gadget_name.to_string(),
-            udc: udc,
+            udc,
             id_vendor: u16::from_str_radix(id_vendor.trim_start_matches("0x"), 16)?,
             id_product: u16::from_str_radix(id_product.trim_start_matches("0x"), 16)?,
             manufacturer: sysfs_read(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(MANUFACTURER_NODE))?,
             product: sysfs_read(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(PRODUCT_NODE))?,
             serialnumber: sysfs_read(Self::configfs_base_path(gadget_name).join(STRINGS_PATH).join(LANGUAGE_PATH).join(SERIALNUMBER_NODE))?,
-            enabled: enabled,
+            enabled,
             configs: Self::discover_configurations(gadget_name),
             functions: Self::discover_functions(gadget_name)
         })

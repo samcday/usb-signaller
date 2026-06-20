@@ -378,9 +378,9 @@ impl UDC {
 
         return Ok(Self {
             name: udc_name.to_string(),
-            enabled: enabled,
-            mode: mode,
-            gadget: gadget
+            enabled,
+            mode,
+            gadget,
         });
     }
 }
