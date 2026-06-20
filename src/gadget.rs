@@ -208,7 +208,7 @@ impl ConfigFsGadget {
 
             /* Functions are symlinked into a configuration, remove them */
             if let Ok(subentries) = read_dir(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry)) {
-                for subentry in subentries.into_iter().filter_map(|e| e.ok()).collect::<Vec<DirEntry>>() {
+                for subentry in subentries.into_iter().filter_map(Result::ok).collect::<Vec<DirEntry>>() {
                     if subentry.path().is_symlink() {
                         sysfs_rm(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH).join(&entry).join(subentry.path()))?;
                     }
