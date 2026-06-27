@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Move service control from udc to service.
 - Updated distro scripts.
 
+### Fixed
+- OpenRC userspace services did not start since /run/systemd is also present in OpenRC.
+
 ## [0.2.0] - 2026-05-14
 
 ### Added
