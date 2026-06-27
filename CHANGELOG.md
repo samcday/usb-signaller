@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Move mounting functions from udc to sysfs.
 - Move service control from udc to service.
 - Updated distro scripts.
+- Applied Clippy to the codebase to improve code styling.
 
 ### Fixed
 - OpenRC userspace services did not start since /run/systemd is also present in OpenRC.
