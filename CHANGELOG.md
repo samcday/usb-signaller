@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.3.0] - 2026-06-29
+
 ### Added
 - USB Role Switcher support to enable host mode functionality.
 - CI/CD using Forgejo Actions.
@@ -40,3 +42,4 @@ Initial release.
 <!-- links to diffs between releases -->
 [0.1.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/bfdf785bc7ed4b347765f0e3dba175dbc9117fba...0.1.0
 [0.2.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.1.0...0.2.0
+[0.3.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.2.0...0.3.0
