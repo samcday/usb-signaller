@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - USB Role Switcher support to enable host mode functionality.
+- CI/CD using Forgejo Actions.
 
 ### Changed
 - Move mounting functions from udc to sysfs.

@@ -17,6 +17,8 @@
  */
 #![allow(clippy::needless_return)]
 #![allow(clippy::never_loop)]
+#![allow(clippy::upper_case_acronyms)]
+#![allow(clippy::too_many_arguments)]
 
 use dbus::blocking::Connection;
 use dbus_crossroads::{Crossroads, Context};
