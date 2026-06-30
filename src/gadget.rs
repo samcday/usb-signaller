@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires libcomposite kernel module"]
+    #[ignore = "Requires libcomposite kernel module, use ./scripts/run-tests"]
     fn properties() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("properties");
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires libcomposite kernel module"]
+    #[ignore = "Requires libcomposite kernel module, use ./scripts/run-tests"]
     fn create_existing_gadget() {
         /* Create gadget */
         let _ = ConfigFsGadget::create(
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires libcomposite kernel module"]
+    #[ignore = "Requires libcomposite kernel module, use ./scripts/run-tests"]
     fn create_gadget() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("new-gadget");
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires libcomposite kernel module"]
+    #[ignore = "Requires libcomposite kernel module, use ./scripts/run-tests"]
     fn load_gadget() {
         /* Delete gadget in case it exists */
         let _ = ConfigFsGadget::delete("load-gadget");
@@ -531,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Requires libcomposite kernel module"]
+    #[ignore = "Requires libcomposite kernel module, use ./scripts/run-tests"]
     fn delete_gadget() {
         /* Create gadget */
         let _ = ConfigFsGadget::create(

@@ -424,7 +424,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "Requires hardware with an UDC"]
+    #[ignore = "Requires hardware with an UDC, use ./scripts/run-tests"]
     fn load_udc() {
         let names = discover_udcs();
         let udc = UDC::load(names.first().unwrap());
