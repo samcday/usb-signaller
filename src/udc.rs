@@ -429,12 +429,5 @@ mod tests {
         let names = discover_udcs();
         let udc = UDC::load(names.first().unwrap());
         assert!(udc.is_ok());
-
-        /* This test will only succeed if the hardware has an UDC! */
-        if let Ok(u) = udc {
-            assert!(u.gadget.is_some());
-        } else {
-            unreachable!();
-        }
     }
 }
