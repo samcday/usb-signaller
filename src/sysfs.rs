@@ -28,14 +28,7 @@ pub fn sysfs_mount_functionfs(
 ) -> Result<(), Box<dyn std::error::Error>> {
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS already mounted at: {path}, cannot mount");
-
-        /* Maybe the mount dir still exists, try to remove it */
-        if PathBuf::from(path).exists() {
-            eprintln!("Cleaning up mount directory...");
-            let _ = sysfs_rm(PathBuf::from(path));
-        }
-
+        eprintln!("FunctionFS already mounted at: {path}, ignoring request");
         return Ok(());
     }
 
@@ -63,14 +56,7 @@ pub fn sysfs_mount_functionfs(
 pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     /* Cannot unmount if FunctionFS was not mounted before */
     if !PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS not mounted at: {path}, cannot unmount");
-
-        /* Maybe the mount dir still exists, try to remove it */
-        if PathBuf::from(path).exists() {
-            eprintln!("Cleaning up mount directory...");
-            let _ = sysfs_rm(PathBuf::from(path));
-        }
-
+        eprintln!("FunctionFS not mounted at: {path}, ignoring request");
         return Ok(());
     }
 
