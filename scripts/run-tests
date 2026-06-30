@@ -1,0 +1,12 @@
+#!/bin/sh
+
+# tests require ConfigFS
+sudo modprobe libcomposite
+
+# ConfigFS gadget tests require a UDC
+sudo modprobe dummy_hcd
+
+target="$(rustc -vV | awk '/^host:/ { print $2 }')"
+cargo_runner="CARGO_TARGET_${target^^}_RUNNER"
+cargo_runner="${cargo_runner//-/_}"
+env "$cargo_runner=sudo -E" cargo test -- --include-ignored --test-threads=1
