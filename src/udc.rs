@@ -255,21 +255,28 @@ impl UDC {
             let _ = ConfigFsGadget::disable(gadget.name.as_str());
         }
 
+        /* If we get to this point, the new gadget is activated, remove the old gadget */
+        if let Some(gadget) = udc.gadget {
+            println!("Removing old gadget: {}", gadget.name);
+            ConfigFsGadget::delete(gadget.name.as_str())?;
+        }
+
         /* Launch userspace services needed for gadget */
         println!("Launching userspace services and enable new gadget");
         match mode {
             UDCMode::Developer => {
                 /* Enable gadget first */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
+                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                    Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
+                    Err(error) => {
+                        eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
+                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let new_udc = UDC::load(&udc.name)?;
 
-                    return Ok(new_udc);
-                }
+                        return Ok(new_udc);
+                    }
+                };
 
                 /* Start userspace service */
                 if let Ok(()) = service_start("usb-moded-developer-mode") {
@@ -285,16 +292,17 @@ impl UDC {
             }
             UDCMode::Tethering => {
                 /* Enable gadget first */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
+                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                    Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
+                    Err(error) => {
+                        eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
+                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let new_udc = UDC::load(&udc.name)?;
 
-                    return Ok(new_udc);
-                }
+                        return Ok(new_udc);
+                    }
+                };
 
                 /* Start userspace service */
                 if let Ok(()) = service_start("usb-moded-tethering-mode") {
@@ -334,26 +342,28 @@ impl UDC {
                 }
 
                 /* Enable gadget now */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
+                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                    Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
+                    Err(error) => {
+                        eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        /* Stop userspace service */
+                        let _ = service_stop("usb-moded-mtp-mode");
 
-                    return Ok(new_udc);
-                }
+                        /* Unmount FunctionFS again */
+                        let _ = sysfs_umount_functionfs("/dev/mtp");
+
+                        /* Remove new gadget */
+                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
+                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let new_udc = UDC::load(&udc.name)?;
+
+                        return Ok(new_udc);
+                    }
+                };
             }
             _ => {
                 println!("No service needs to be started for mode {mode:?}");
             }
-        }
-
-        /* If we get to this point, the new gadget is activated, remove the old gadget */
-        if let Some(gadget) = udc.gadget {
-            println!("Removing old gadget: {}", gadget.name);
-            ConfigFsGadget::delete(gadget.name.as_str())?;
         }
 
         /* Update UDC structure */
