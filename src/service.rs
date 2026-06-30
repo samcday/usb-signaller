@@ -29,7 +29,7 @@ fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::E
             return Err(format!("Failed to start systemd service: {service}").into());
         }
     /* OpenRC */
-    } else if PathBuf::from("/usr/bin/rc-service").exists() {
+    } else if PathBuf::from("/sbin/rc-service").exists() {
         result = Command::new("rc-service").args([service, command]).output();
         if result.is_err() || !result?.status.success() {
             return Err(format!("Failed to start OpenRC service: {service}").into());
