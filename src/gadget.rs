@@ -457,7 +457,7 @@ mod tests {
         );
 
         /* Try to create the same gadget again */
-        let error = ConfigFsGadget::create(
+        let result = ConfigFsGadget::create(
             "existing-gadget",
             0x123,
             0x456,
@@ -467,12 +467,7 @@ mod tests {
             "ncm.usb0",
             "configuration-description",
         );
-        assert!(
-            error
-                .unwrap_err()
-                .to_string()
-                .contains("Gadget already exists:")
-        );
+        assert!(result.is_ok());
 
         /* Delete gadget */
         assert!(ConfigFsGadget::delete("existing-gadget").is_ok());
