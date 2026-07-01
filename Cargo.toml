@@ -5,5 +5,4 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-dbus = "0.9.10"
-dbus-crossroads = "0.5.3"
+zbus = "5.16.0"

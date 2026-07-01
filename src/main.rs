@@ -20,11 +20,13 @@
 #![allow(clippy::upper_case_acronyms)]
 #![allow(clippy::too_many_arguments)]
 
-use dbus::blocking::Connection;
-use dbus_crossroads::{Crossroads, Context};
 use std::error::Error;
-use std::string::String;
 use std::process;
+use std::string::String;
+use zbus::blocking::connection;
+use zbus::fdo::RequestNameFlags;
+use zbus::interface;
+use zbus::object_server::SignalEmitter;
 
 mod gadget;
 mod sysfs;
@@ -33,14 +35,22 @@ mod urs;
 mod service;
 mod utils;
 
-use udc::discover_udcs;
-use urs::discover_urss;
-use crate::urs::URS;
 use crate::udc::UDC;
 use crate::udc::UDCMode;
+use crate::urs::URS;
 use crate::urs::URSRole;
+use udc::discover_udcs;
+use urs::discover_urss;
 
 struct UsbSignaller {}
+
+impl UsbSignaller {
+    async fn emit_usb_event(emitter: &SignalEmitter<'_>, event: &str) {
+        if let Err(error) = emitter.sig_usb_event_ind(event).await {
+            eprintln!("Failed to emit DBus signal: {error}");
+        }
+    }
+}
 
 fn udcmode_to_string(mode: UDCMode) -> &'static str {
     let result = match mode {
@@ -79,195 +89,196 @@ fn string_to_udcmode(mode: &str) -> UDCMode {
     return result;
 }
 
+#[interface(name = "com.meego.usb_moded", spawn = false)]
+impl UsbSignaller {
+    /*
+     * set_mode
+     * Set the active USB mode by providing one of the modes returned by get_modes.
+     * @param mode: the mode to activate
+     * @return mode: the new activated mode
+     */
+    #[zbus(name = "set_mode", out_args("mode"))]
+    async fn set_mode(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        mode: String,
+    ) -> String {
+        println!("ℹ️  DBus: set_mode({mode})");
+
+        /* Netboot mode may never be interrupted */
+        if mode == "netboot_mode" {
+            println!("Netboot mode cannot be changed");
+            return mode; // Return the original mode directly
+        }
+
+        /* USB Role Switcher */
+        for name in &discover_urss() {
+            if URS::load(name).is_ok() {
+                let role = match mode.as_str() {
+                    "host_mode" => URSRole::Host,
+                    _ => URSRole::Device,
+                };
+
+                /* Configure role */
+                if let Ok(urs) = URS::set_role(&role) {
+                    println!("URS reconfigured:");
+                    println!("  Name: {}", urs.name);
+                    println!("  Role: {:?}", urs.role);
+                    if let Some(udc) = urs.udc {
+                        println!("  UDC: {}", udc.name);
+                    }
+                }
+
+                /* Host role doesn't require any UDC configuration, return here */
+                if role == URSRole::Host {
+                    /* Emit new mode to all listeners */
+                    Self::emit_usb_event(&emitter, &mode).await;
+
+                    return "host_mode".to_string(); // Or handle error appropriately
+                }
+            }
+        }
+
+        /* Role is device, process UDC */
+        /* Determine the target mode enum before moving 'mode' */
+        let target_mode = string_to_udcmode(mode.as_str());
+
+        /* Emit new mode to all listeners */
+        Self::emit_usb_event(&emitter, &mode).await;
+
+        /* Apply the mode to discovered UDCs */
+        for name in &discover_udcs() {
+            let return_str = {
+                let Ok(udc) = UDC::load(name) else {
+                    continue;
+                };
+
+                let udc = match UDC::set_mode(udc, target_mode.clone()) {
+                    Ok(udc) => udc,
+                    Err(error) => {
+                        eprintln!("UDC reconfiguring failed: {error:?}");
+                        continue;
+                    }
+                };
+
+                println!("UDC reconfigured:");
+                println!("  Name: {}", udc.name);
+                println!("  Enabled: {}", udc.enabled);
+                println!("  Mode: {:?}", udc.mode);
+                if let Some(gadget) = udc.gadget {
+                    println!("  Gadget: {}", gadget.name);
+                }
+                udcmode_to_string(target_mode).to_string()
+            };
+
+            /* Trigger show dialog */
+            Self::emit_usb_event(&emitter, "mode_requested_show_dialog").await;
+
+            return return_str;
+        }
+
+        let return_str = udcmode_to_string(target_mode);
+
+        /* Trigger show dialog */
+        Self::emit_usb_event(&emitter, "mode_requested_show_dialog").await;
+
+        return return_str.to_string();
+    }
+
+    /*
+     * mode_request
+     * Get the current active USB mode.
+     * @return mode: the current active mode
+     */
+    #[zbus(name = "mode_request", out_args("mode"))]
+    fn mode_request(&self) -> String {
+        println!("ℹ️  DBus: mode_request()");
+        /* Search for USB Role Switcher */
+        for name in &discover_urss() {
+            if let Ok(urs) = URS::load(name) {
+                let role = urs.role;
+                println!("Loaded URS: {} ({:?})", urs.name, role);
+
+                match role {
+                    /* Host role has no additional modes */
+                    URSRole::Host => return "host_mode".to_string(),
+                    /* Load UDC associated with URS in device role */
+                    URSRole::Device => {
+                        if let Some(udc) = urs.udc {
+                            let mode = udc.mode;
+                            println!("URS Device UDC: {mode:?}");
+                            return udcmode_to_string(mode).to_string();
+                        } else {
+                            eprintln!("URS Device has no UDC assigned");
+                        }
+                    }
+                    URSRole::Unknown => {
+                        eprintln!("Unknown USB role, cannot proceed");
+                        return "unknown".to_string();
+                    }
+                }
+            }
+        }
+
+        /* No USB Role Switcher available, fallback to UDC only */
+        for name in &discover_udcs() {
+            println!("Found UDC: {name}");
+            if let Ok(udc) = UDC::load(name) {
+                let mode = udc.mode;
+                return udcmode_to_string(mode).to_string();
+            }
+        }
+
+        /* Pre-flight checks enforces that the necessary hardware is present */
+        unreachable!("⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
+    }
+
+    /*
+     * get_modes
+     * Get the list of supported USB modes.
+     * @return modes: a string with all supported modes, separated by ','
+     */
+    #[zbus(name = "get_modes", out_args("modes"))]
+    fn get_modes(&self) -> String {
+        println!("ℹ️  DBus: get_modes()");
+
+        /*
+         * Netboot mode is never available for users.
+         * Unknown and disconnected modes are internal modes.
+         */
+        let mut available_modes =
+            String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
+
+        /* USB Role Switcher is required for host mode */
+        for name in &discover_urss() {
+            if URS::load(name).is_ok() {
+                available_modes.push_str(",host_mode");
+                break;
+            }
+        }
+
+        available_modes
+    }
+
+    #[zbus(signal, name = "sig_usb_event_ind")]
+    async fn sig_usb_event_ind(emitter: &SignalEmitter<'_>, event: &str) -> zbus::Result<()>;
+}
+
 fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
     /* Remain compatible with usb-moded by emulating its DBus interface */
-    let connection = Connection::new_system()?;
-    connection.request_name("com.meego.usb_moded", false, true, false)?;
-    let mut crossroads = Crossroads::new();
+    let connection = connection::Builder::system()?
+        .serve_at("/com/meego/usb_moded", UsbSignaller {})?
+        .build()?;
 
-    let iface_token = crossroads.register("com.meego.usb_moded", |iface| {
-        let event_signal = iface.signal::<(String,), _>("sig_usb_event_ind", ("event",)).msg_fn();
-
-        /*
-         * set_mode
-         * Set the active USB mode by providing one of the modes returned by get_modes.
-         * @param mode: the mode to activate
-         * @return mode: the new activated mode
-         */
-        iface.method("set_mode",
-            ("mode",),
-            ("mode",),
-            move |ctx: &mut Context, _data: &mut UsbSignaller, (mode,): (String,)| {
-                println!("ℹ️  DBus: set_mode({mode})");
-
-                /* Netboot mode may never be interrupted */
-                if mode == "netboot_mode" {
-                    println!("Netboot mode cannot be changed");
-                    return Ok((mode,)); // Return the original mode directly
-                }
-
-                /* USB Role Switcher */
-                for name in &discover_urss() {
-                    if URS::load(name).is_ok() {
-                        let role = match mode.as_str() {
-                            "host_mode" => { URSRole::Host },
-                            _ => { URSRole::Device }
-                        };
-
-                        /* Configure role */
-                        if let Ok(urs) = URS::set_role(&role) {
-                            println!("URS reconfigured:");
-                            println!("  Name: {}", urs.name);
-                            println!("  Role: {:?}", urs.role);
-                            if let Some(udc) = urs.udc {
-                                println!("  UDC: {}", udc.name);
-                            }
-                        }
-
-                        /* Host role doesn't require any UDC configuration, return here */
-                        if role == URSRole::Host {
-                            /* Emity new mode to all listeners */
-                            let signal_msg = event_signal(ctx.path(), &(mode,));
-                            ctx.push_msg(signal_msg);
-
-                            return Ok(("host_mode".to_string(),)); // Or handle error appropriately
-                        }
-                    }
-                }
-
-                /* Role is device, process UDC */
-                /* Determine the target mode enum before moving 'mode' */
-                let target_mode = string_to_udcmode(mode.as_str());
-
-                /* Emity new mode to all listeners */
-                let signal_msg = event_signal(ctx.path(), &(mode,));
-                ctx.push_msg(signal_msg);
-
-
-                /* Apply the mode to discovered UDCs */
-                for name in &discover_udcs() {
-                    if let Ok(udc) = UDC::load(name) {
-                        let result = UDC::set_mode(udc, target_mode.clone());
-                        if let Ok(udc) = result {
-                            println!("UDC reconfigured:");
-                            println!("  Name: {}", udc.name);
-                            println!("  Enabled: {}", udc.enabled);
-                            println!("  Mode: {:?}", udc.mode);
-                            if let Some(gadget) = udc.gadget {
-                                println!("  Gadget: {}", gadget.name);
-                            }
-                            let return_str = udcmode_to_string(target_mode);
-
-                            /* Trigger show dialog */
-                            let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
-                            ctx.push_msg(signal_msg);
-
-                            return Ok((return_str.to_string(),));
-                        } else {
-                            eprintln!("UDC reconfiguring failed: {result:?}");
-                        }
-                    }
-                }
-
-                let return_str = udcmode_to_string(target_mode);
-
-                /* Trigger show dialog */
-                let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
-                ctx.push_msg(signal_msg);
-
-                return Ok((return_str.to_string(),));
-            }
-        );
-
-        /*
-         * mode_request
-         * Get the current active USB mode.
-         * @return mode: the current active mode
-         */
-        iface.method("mode_request",
-            (),
-            ("mode",), 
-            move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
-                println!("ℹ️  DBus: mode_request()");
-                /* Search for USB Role Switcher */
-                for name in &discover_urss() {
-                    if let Ok(urs) = URS::load(name) {
-                        let role = urs.role;
-                        println!("Loaded URS: {} ({:?})", urs.name, role);
-
-                        match role {
-                            /* Host role has no additional modes */
-                            URSRole::Host => return Ok(("host_mode",)),
-                            /* Load UDC associated with URS in device role */
-                            URSRole::Device => {
-                                if let Some(udc) = urs.udc {
-                                    let mode = udc.mode;
-                                    println!("URS Device UDC: {mode:?}");
-                                    return Ok((udcmode_to_string(mode),));
-                                } else {
-                                    eprintln!("URS Device has no UDC assigned");
-                                }
-                            }
-                            URSRole::Unknown => {
-                                eprintln!("Unknown USB role, cannot proceed");
-                                return Ok(("unknown", ))
-                            }
-                        }
-                    }
-                }
-
-                /* No USB Role Switcher available, fallback to UDC only */
-                for name in &discover_udcs() {
-                    println!("Found UDC: {name}");
-                    if let Ok(udc) = UDC::load(name) {
-                        let mode = udc.mode;
-                        return Ok((udcmode_to_string(mode),));
-                    }
-                }
-
-                /* Pre-flight checks enforces that the necessary hardware is present */
-                unreachable!("⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
-            }
-        );
-
-        /*
-         * get_modes
-         * Get the list of supported USB modes.
-         * @return modes: a string with all supported modes, separated by ','
-         */
-        iface.method("get_modes",
-            (),
-            ("modes",), 
-            move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
-                println!("ℹ️  DBus: get_modes()");
-
-                /* 
-                 * Netboot mode is never available for users.
-                 * Unknown and disconnected modes are internal modes.
-                 */
-                let mut available_modes = String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
-
-                /* USB Role Switcher is required for host mode */
-                for name in &discover_urss() {
-                    if URS::load(name).is_ok() {
-                        available_modes.push_str(",host_mode");
-                        break;
-                    }
-                }
-
-                Ok((available_modes.clone(),))
-            }
-        );
-    });
-
-    crossroads.insert("/com/meego/usb_moded",
-        &[iface_token],
-        UsbSignaller {}
-    );
+    connection.request_name_with_flags(
+        "com.meego.usb_moded",
+        RequestNameFlags::ReplaceExisting.into(),
+    )?;
 
     /* Serve DBus clients as server forever */
-    crossroads.serve(&connection)?;
-    unreachable!()
+    loop {
+        std::thread::park();
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
