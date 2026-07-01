@@ -1,12 +1,32 @@
 #!/bin/bash
 
+set -euo pipefail
+
+if [ "$(id -u)" -eq 0 ]; then
+    sudo=()
+    cargo_runner_cmd=""
+else
+    sudo=(sudo)
+    cargo_runner_cmd="sudo -E"
+fi
+
 # tests require ConfigFS
-sudo modprobe libcomposite
+"${sudo[@]}" modprobe configfs 2>/dev/null || true
+"${sudo[@]}" mkdir -p /sys/kernel/config
+if ! grep -q ' /sys/kernel/config ' /proc/mounts; then
+    "${sudo[@]}" mount -t configfs configfs /sys/kernel/config
+fi
+
+"${sudo[@]}" modprobe libcomposite
 
 # ConfigFS gadget tests require a UDC
-sudo modprobe dummy_hcd
+"${sudo[@]}" modprobe dummy_hcd is_super_speed=Y
 
 target="$(rustc -vV | awk '/^host:/ { print $2 }')"
 cargo_runner="CARGO_TARGET_${target^^}_RUNNER"
 cargo_runner="${cargo_runner//-/_}"
-env "$cargo_runner=sudo -E" cargo test -- --ignored --test-threads=1
+if [ -n "$cargo_runner_cmd" ]; then
+    env "$cargo_runner=$cargo_runner_cmd" cargo test -- --include-ignored --test-threads=1
+else
+    cargo test -- --include-ignored --test-threads=1
+fi

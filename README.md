@@ -23,8 +23,10 @@ cargo build
 ## Test
 
 ```
-cargo test
+./scripts/run-tests
 ```
+
+The test script requires sudo and a kernel with ConfigFS, libcomposite, and dummy_hcd.
 
 ## Distro integration
 

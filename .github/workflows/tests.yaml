@@ -1,0 +1,98 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  KERNEL_VERSION: "6.15.3"
+
+jobs:
+  checks:
+    name: Host checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: clippy
+
+      - name: Code style
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Compile
+        run: cargo build --locked --all-targets
+
+  vm-tests:
+    name: VM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      - name: Install VM host tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            busybox-static \
+            kmod \
+            python3-pip \
+            qemu-system-x86 \
+            qemu-utils \
+            zstd
+          python3 -m pip install --user virtme-ng
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Enable KVM access
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+      - name: Cache test kernel
+        id: cache-kernel
+        uses: actions/cache@v4
+        with:
+          path: .github/ci/kernel-${{ env.KERNEL_VERSION }}.tar.zst
+          key: test-kernel-${{ runner.os }}-${{ env.KERNEL_VERSION }}-${{ hashFiles('.github/ci/kernel.config', '.github/ci/build-kernel.sh') }}
+
+      - name: Install kernel build dependencies
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends \
+            bc \
+            bison \
+            build-essential \
+            flex \
+            libelf-dev \
+            libssl-dev \
+            wget \
+            xz-utils
+
+      - name: Build test kernel
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: bash .github/ci/build-kernel.sh --kernel-version "$KERNEL_VERSION"
+
+      - name: Run tests in VM
+        run: bash .github/ci/run-tests-vm.sh
