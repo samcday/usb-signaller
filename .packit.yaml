@@ -1,0 +1,20 @@
+# https://packit.dev/docs/configuration/
+specfile_path: usb-signaller.spec
+files_to_sync:
+  - usb-signaller.spec
+  - .packit.yaml
+upstream_package_name: usb-signaller
+downstream_package_name: usb-signaller
+
+jobs:
+  - job: copr_build
+    manual_trigger: true
+    trigger: pull_request
+    targets:
+      - fedora-rawhide
+
+  - job: copr_build
+    trigger: commit
+    branch: main
+    owner: samcday
+    project: usb-signaller
