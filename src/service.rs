@@ -38,7 +38,7 @@ fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::E
         return Err("Unsupported init system, cannot start service".into());
     }
 
-    return Ok(())
+    return Ok(());
 }
 
 pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -48,4 +48,3 @@ pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
 pub fn service_stop(service: &str) -> Result<(), Box<dyn std::error::Error>> {
     return service_run(service, "stop");
 }
-

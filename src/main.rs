@@ -21,24 +21,24 @@
 #![allow(clippy::too_many_arguments)]
 
 use dbus::blocking::Connection;
-use dbus_crossroads::{Crossroads, Context};
+use dbus_crossroads::{Context, Crossroads};
 use std::error::Error;
-use std::string::String;
 use std::process;
+use std::string::String;
 
 mod gadget;
+mod service;
 mod sysfs;
 mod udc;
 mod urs;
-mod service;
 mod utils;
 
-use udc::discover_udcs;
-use urs::discover_urss;
-use crate::urs::URS;
 use crate::udc::UDC;
 use crate::udc::UDCMode;
+use crate::urs::URS;
 use crate::urs::URSRole;
+use udc::discover_udcs;
+use urs::discover_urss;
 
 struct UsbSignaller {}
 
@@ -50,7 +50,7 @@ fn udcmode_to_string(mode: UDCMode) -> &'static str {
         UDCMode::MTP => "mtp_ffs_mode",
         UDCMode::Accessory => "aoa_ffs_mode",
         UDCMode::Netboot => "netboot_mode",
-        UDCMode::Unknown => "unknown_mode"
+        UDCMode::Unknown => "unknown_mode",
     };
 
     if mode == UDCMode::Unknown {
@@ -86,7 +86,9 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
     let mut crossroads = Crossroads::new();
 
     let iface_token = crossroads.register("com.meego.usb_moded", |iface| {
-        let event_signal = iface.signal::<(String,), _>("sig_usb_event_ind", ("event",)).msg_fn();
+        let event_signal = iface
+            .signal::<(String,), _>("sig_usb_event_ind", ("event",))
+            .msg_fn();
 
         /*
          * set_mode
@@ -94,7 +96,8 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
          * @param mode: the mode to activate
          * @return mode: the new activated mode
          */
-        iface.method("set_mode",
+        iface.method(
+            "set_mode",
             ("mode",),
             ("mode",),
             move |ctx: &mut Context, _data: &mut UsbSignaller, (mode,): (String,)| {
@@ -110,8 +113,8 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 for name in &discover_urss() {
                     if URS::load(name).is_ok() {
                         let role = match mode.as_str() {
-                            "host_mode" => { URSRole::Host },
-                            _ => { URSRole::Device }
+                            "host_mode" => URSRole::Host,
+                            _ => URSRole::Device,
                         };
 
                         /* Configure role */
@@ -143,7 +146,6 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 let signal_msg = event_signal(ctx.path(), &(mode,));
                 ctx.push_msg(signal_msg);
 
-
                 /* Apply the mode to discovered UDCs */
                 for name in &discover_udcs() {
                     if let Ok(udc) = UDC::load(name) {
@@ -159,7 +161,10 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                             let return_str = udcmode_to_string(target_mode);
 
                             /* Trigger show dialog */
-                            let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
+                            let signal_msg = event_signal(
+                                ctx.path(),
+                                &(String::from("mode_requested_show_dialog"),),
+                            );
                             ctx.push_msg(signal_msg);
 
                             return Ok((return_str.to_string(),));
@@ -172,11 +177,12 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 let return_str = udcmode_to_string(target_mode);
 
                 /* Trigger show dialog */
-                let signal_msg = event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
+                let signal_msg =
+                    event_signal(ctx.path(), &(String::from("mode_requested_show_dialog"),));
                 ctx.push_msg(signal_msg);
 
                 return Ok((return_str.to_string(),));
-            }
+            },
         );
 
         /*
@@ -184,9 +190,10 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
          * Get the current active USB mode.
          * @return mode: the current active mode
          */
-        iface.method("mode_request",
+        iface.method(
+            "mode_request",
             (),
-            ("mode",), 
+            ("mode",),
             move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
                 println!("ℹ️  DBus: mode_request()");
                 /* Search for USB Role Switcher */
@@ -210,7 +217,7 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             URSRole::Unknown => {
                                 eprintln!("Unknown USB role, cannot proceed");
-                                return Ok(("unknown", ))
+                                return Ok(("unknown",));
                             }
                         }
                     }
@@ -226,8 +233,10 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 }
 
                 /* Pre-flight checks enforces that the necessary hardware is present */
-                unreachable!("⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
-            }
+                unreachable!(
+                    "⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!"
+                );
+            },
         );
 
         /*
@@ -235,17 +244,19 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
          * Get the list of supported USB modes.
          * @return modes: a string with all supported modes, separated by ','
          */
-        iface.method("get_modes",
+        iface.method(
+            "get_modes",
             (),
-            ("modes",), 
+            ("modes",),
             move |_ctx: &mut Context, _data: &mut UsbSignaller, ()| {
                 println!("ℹ️  DBus: get_modes()");
 
-                /* 
+                /*
                  * Netboot mode is never available for users.
                  * Unknown and disconnected modes are internal modes.
                  */
-                let mut available_modes = String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
+                let mut available_modes =
+                    String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
 
                 /* USB Role Switcher is required for host mode */
                 for name in &discover_urss() {
@@ -256,14 +267,11 @@ fn run_dbus_server() -> Result<(), Box<dyn std::error::Error>> {
                 }
 
                 Ok((available_modes.clone(),))
-            }
+            },
         );
     });
 
-    crossroads.insert("/com/meego/usb_moded",
-        &[iface_token],
-        UsbSignaller {}
-    );
+    crossroads.insert("/com/meego/usb_moded", &[iface_token], UsbSignaller {});
 
     /* Serve DBus clients as server forever */
     crossroads.serve(&connection)?;
@@ -297,7 +305,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("   Mode: {:?}", udc.mode);
         if let Some(gadget) = udc.gadget {
             println!("   Gadget: {}", gadget.name);
-            println!("     Vendor: {} ({})", gadget.manufacturer, gadget.id_vendor);
+            println!(
+                "     Vendor: {} ({})",
+                gadget.manufacturer, gadget.id_vendor
+            );
             println!("     Product: {} ({})", gadget.product, gadget.id_product);
             println!("     Serialnumber: {}", gadget.serialnumber);
             println!("     Functions:");

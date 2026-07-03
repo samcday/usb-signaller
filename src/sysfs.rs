@@ -16,13 +16,16 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use std::fs::{File, create_dir_all, remove_dir, remove_file};
 use std::io::{Read, Write};
-use std::fs::{File, create_dir_all, remove_file, remove_dir};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_mount_functionfs(
+    function: &str,
+    path: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS already mounted at: {path}, cannot mount");
@@ -40,7 +43,16 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> Result<(), Box<dyn 
     let _ = sysfs_mkdir(PathBuf::from(path));
 
     /* Perform actual mount */
-    let result_mount = Command::new("mount").args(["-o", "mode=0770,uid=0,gid=10000", "-t", "functionfs", function, path]).output();
+    let result_mount = Command::new("mount")
+        .args([
+            "-o",
+            "mode=0770,uid=0,gid=10000",
+            "-t",
+            "functionfs",
+            function,
+            path,
+        ])
+        .output();
     if result_mount.is_err() || !result_mount?.status.success() {
         return Err(format!("Unable to mount FunctionFS at: {path}").into());
     }
@@ -99,16 +111,27 @@ pub fn sysfs_write<P: AsRef<Path>>(path: P, value: &str) -> Result<(), Box<dyn s
     Ok(())
 }
 
-pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(
+    from: P,
+    to: Q,
+) -> Result<(), Box<dyn std::error::Error>> {
     let from = from.as_ref();
     let to = to.as_ref();
 
     if !from.exists() {
-        return Err(format!("Origin path does not exists: {}, cannot create symlink.", from.display()).into());
+        return Err(format!(
+            "Origin path does not exists: {}, cannot create symlink.",
+            from.display()
+        )
+        .into());
     }
 
     if to.exists() {
-        return Err(format!("Destination path already exists: {}, cannot create symlink.", to.display()).into());
+        return Err(format!(
+            "Destination path already exists: {}, cannot create symlink.",
+            to.display()
+        )
+        .into());
     }
 
     symlink(from, to)?;
@@ -120,7 +143,11 @@ pub fn sysfs_mkdir<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::error::Er
     let path = path.as_ref();
 
     if path.exists() {
-        return Err(format!("Path already exists: {}, cannot create directory.", path.display()).into());
+        return Err(format!(
+            "Path already exists: {}, cannot create directory.",
+            path.display()
+        )
+        .into());
     }
 
     create_dir_all(path)?;
@@ -155,31 +182,55 @@ mod tests {
     #[test]
     fn read_path_non_existing() {
         let result = sysfs_read("/path/does/not/exists");
-        assert!(result.unwrap_err().to_string().contains("Path does not exists:"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Path does not exists:")
+        );
     }
 
     #[test]
     fn symlink_origin_path_non_existing() {
         let result = sysfs_symlink("/path/does/not/exists", "test");
-        assert!(result.unwrap_err().to_string().contains("Origin path does not exists:"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Origin path does not exists:")
+        );
     }
 
     #[test]
     fn rm_path_non_existing() {
         let result = sysfs_rm("/path/does/not/exists");
-        assert!(result.unwrap_err().to_string().contains("Path does not exists:"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Path does not exists:")
+        );
     }
 
     #[test]
     fn symlink_destination_path_already_exists() {
         let result = sysfs_symlink("/sys", "/home");
-        assert!(result.unwrap_err().to_string().contains("Destination path already exists:"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Destination path already exists:")
+        );
     }
 
     #[test]
     fn mkdir_path_already_exists() {
         let result = sysfs_mkdir("/sys");
-        assert!(result.unwrap_err().to_string().contains("Path already exists:"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Path already exists:")
+        );
     }
 }
-
