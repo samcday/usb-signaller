@@ -14,12 +14,16 @@ jobs:
           # clone
           apk add nodejs
           # usb-signaller
-          apk add dbus-dev rust cargo rust-clippy
+          apk add dbus-dev rust cargo
+          # CI
+          apk add rustfmt rust-clippy
       - uses: https://code.forgejo.org/actions/checkout@v4
         with:
           fetch-depth: 1
-      - name: Code style
+      - name: Code analysis
         run: cargo clippy
+      - name: Code styling
+        run: cargo fmt --check
       - name: Compile
         run: cargo build
       - name: Unit tests
