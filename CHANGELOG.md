@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Specify license in Cargo.toml.
+- Check code formatting in CI.
 
 ### Fixed
 - Binary path of rc-service.
