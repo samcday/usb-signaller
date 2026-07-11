@@ -266,7 +266,7 @@ impl UDC {
         match mode {
             UDCMode::Developer => {
                 /* Enable gadget first */
-                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
@@ -292,7 +292,7 @@ impl UDC {
             }
             UDCMode::Tethering => {
                 /* Enable gadget first */
-                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
@@ -342,7 +342,7 @@ impl UDC {
                 }
 
                 /* Enable gadget now */
-                let _ = match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
@@ -379,44 +379,42 @@ impl UDC {
         /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
         let enabled = Self::is_enabled(udc_name)?;
 
-        /* Try to find a gadget assigned to the UDC, if enabled */
-        if enabled {
-            for entry in discover_gadgets() {
-                let entry = ConfigFsGadget::load(&entry)?;
-                if udc_name == entry.udc {
-                    if entry.enabled {
-                        /* USB Ethernet NCM gadget */
-                        if entry.configs[0].functions[0].name.starts_with("ncm.") {
-                            /* Tethering mode allows IP forwarding such as using mobile data */
-                            if Self::detect_tethering_mode()? {
-                                mode = UDCMode::Tethering;
-                            /* Netboot enforces the USB port into an readonly state */
-                            } else if Self::detect_netboot_mode() {
-                                mode = UDCMode::Netboot;
-                            /* Developer mode only allows local data transfer */
-                            } else {
-                                mode = UDCMode::Developer;
-                            }
-                        /* USB FunctionFS MTP gadget */
-                        } else if entry.configs[0].functions[0].name.starts_with("ffs.mtp") {
-                            mode = UDCMode::MTP;
-                        /* USB FunctionFS Accessory gadget */
-                        } else if entry.configs[0].functions[0]
-                            .name
-                            .starts_with("ffs.accessory")
-                        {
-                            mode = UDCMode::Accessory;
+        /* Try to find a gadget assigned to the UDC */
+        for entry in discover_gadgets() {
+            let entry = ConfigFsGadget::load(&entry)?;
+            if udc_name == entry.udc {
+                if entry.enabled {
+                    /* USB Ethernet NCM gadget */
+                    if entry.configs[0].functions[0].name.starts_with("ncm.") {
+                        /* Tethering mode allows IP forwarding such as using mobile data */
+                        if Self::detect_tethering_mode()? {
+                            mode = UDCMode::Tethering;
+                        /* Netboot enforces the USB port into an readonly state */
+                        } else if Self::detect_netboot_mode() {
+                            mode = UDCMode::Netboot;
+                        /* Developer mode only allows local data transfer */
                         } else {
-                            mode = UDCMode::Unknown;
-                            eprintln!(
-                                "Cannot determine mode for gadget function {}",
-                                entry.configs[0].functions[0].name
-                            );
+                            mode = UDCMode::Developer;
                         }
+                    /* USB FunctionFS MTP gadget */
+                    } else if entry.configs[0].functions[0].name.starts_with("ffs.mtp") {
+                        mode = UDCMode::MTP;
+                    /* USB FunctionFS Accessory gadget */
+                    } else if entry.configs[0].functions[0]
+                        .name
+                        .starts_with("ffs.accessory")
+                    {
+                        mode = UDCMode::Accessory;
+                    } else {
+                        mode = UDCMode::Unknown;
+                        eprintln!(
+                            "Cannot determine mode for gadget function {}",
+                            entry.configs[0].functions[0].name
+                        );
                     }
-                    gadget = Some(entry);
-                    break;
                 }
+                gadget = Some(entry);
+                break;
             }
         }
 

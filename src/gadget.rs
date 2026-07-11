@@ -138,8 +138,8 @@ impl ConfigFsGadget {
     }
 
     fn wait_for_state(udc_name: &str, state: &str) -> Result<(), Box<dyn std::error::Error>> {
-        for _n in 1..40 {
-            thread::sleep(Duration::from_millis(250));
+        for _n in 1..30 {
+            thread::sleep(Duration::from_millis(100));
             let value = sysfs_read(
                 PathBuf::from(SYSFS_CLASS_BASE_PATH)
                     .join(UDC_PATH)
@@ -152,7 +152,7 @@ impl ConfigFsGadget {
         }
 
         return Err(format!(
-            "Enabling/Disabling gadget failed, UDC did not enter '{state}' mode after 10s"
+            "Enabling/Disabling gadget failed, UDC did not enter '{state}' mode after 3s"
         )
         .into());
     }
@@ -163,8 +163,21 @@ impl ConfigFsGadget {
             udc_name,
         )?;
 
-        /* Block until UDC enters 'configured' mode before gadget is considered enabled */
+        /*
+         * Block until UDC enters 'configured' mode before considered enabled,
+         * allow escaping when cable is unplugged.
+         */
         Self::wait_for_state(udc_name, "configured")?;
+        match Self::wait_for_state(udc_name, "configured") {
+            Ok(()) => {
+                println!("Gadget enabled and operational");
+            }
+            Err(_error) => {
+                println!(
+                    "Gadget enabled but not operational: UDC did not enter 'configured' state if cable is unplugged, assuming success"
+                );
+            }
+        };
 
         return Ok(());
     }
