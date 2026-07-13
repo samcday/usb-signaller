@@ -12,6 +12,9 @@ CONNECTION_NAME=${CONNECTION_NAME:-"Tethering Mode"}
 set -e
 
 up() {
+    # Remove a stale transient profile left by an interrupted daemon.
+    nmcli connection delete "$CONNECTION_NAME" >/dev/null 2>&1 || true
+
     # Bring interface and NetworkManager connection up
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
         ifname "$IFACE" ipv4.method shared
@@ -20,15 +23,15 @@ up() {
 
 down() {
     # Bring NetworkManager connection down
-    nmcli connection down "$CONNECTION_NAME"
-    nmcli connection delete "$CONNECTION_NAME"
+    nmcli connection down "$CONNECTION_NAME" >/dev/null 2>&1 || true
+    nmcli connection delete "$CONNECTION_NAME" >/dev/null 2>&1 || true
 
     # NetworkManager leaves IP forwarding ON, set it back to disabled
     echo 0 > /proc/sys/net/ipv4/ip_forward
 
     # NetworkManager brings the interface up automatically,
     # but doesn't remove it when bringing down.
-    ifconfig "$IFACE" down
+    ip link set dev "$IFACE" down 2>/dev/null || true
 }
 
 case $1 in

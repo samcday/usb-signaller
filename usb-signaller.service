@@ -1,8 +1,15 @@
 [Unit]
 Description=usb-signaller
+After=dbus.service NetworkManager.service systemd-modules-load.service
+Wants=dbus.socket NetworkManager.service
 
 [Service]
+EnvironmentFile=-/etc/usb-signaller.conf
+ExecStartPre=-/usr/sbin/modprobe libcomposite
 ExecStart=/usr/bin/usb-signaller
+ExecStop=-/usr/bin/busctl --system call com.meego.usb_moded /com/meego/usb_moded com.meego.usb_moded set_mode s charging_only
+Restart=on-failure
+RestartSec=1s
 
 [Install]
-WantedBy=basic.target
+WantedBy=multi-user.target

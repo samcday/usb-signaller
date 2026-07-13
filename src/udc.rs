@@ -16,32 +16,39 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use std::error::Error;
 use std::path::PathBuf;
-use crate::sysfs::{sysfs_read, sysfs_mount_functionfs, sysfs_umount_functionfs};
-use crate::gadget::ConfigFsGadget;
-use crate::gadget::discover_gadgets;
+
+use crate::gadget::{ConfigFsGadget, discover_gadgets};
 use crate::service::{service_start, service_stop};
-use crate::utils::{dir_entries};
+use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs};
+use crate::utils::dir_entries;
 
 const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
+const MACHINE_ID_PATH: &str = "/etc/machine-id";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
-const SYSFS_PROC_BASE_PATH: &str = "/proc/sys";
-const NET_PATH: &str = "net";
-const IPV4_PATH: &str = "ipv4";
-const FORWARD_NODE: &str = "ip_forward";
 const UDC_PATH: &str = "udc";
-const STATE_NODE: &str = "state";
 const COMPATIBLE_NODE: &str = "compatible";
+
+const DEVELOPER_GADGET_NAME: &str = "usb-signaller-developer";
+const TETHERING_GADGET_NAME: &str = "usb-signaller-tethering";
+const MTP_GADGET_NAME: &str = "usb-signaller-mtp";
+const ACCESSORY_GADGET_NAME: &str = "usb-signaller-accessory";
+
+const DEVELOPER_SERVICE: &str = "usb-moded-developer-mode";
+const TETHERING_SERVICE: &str = "usb-moded-tethering-mode";
+const MTP_SERVICE: &str = "usb-moded-mtp-mode";
+const MTP_FUNCTIONFS_PATH: &str = "/dev/mtp";
 
 #[derive(Debug)]
 pub struct UDC {
     pub name: String,
     pub enabled: bool,
     pub mode: UDCMode,
-    pub gadget: Option<ConfigFsGadget>
+    pub gadget: Option<ConfigFsGadget>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UDCMode {
     Tethering,
     Developer,
@@ -49,11 +56,22 @@ pub enum UDCMode {
     Netboot,
     MTP,
     Accessory,
-    Unknown
+    Unknown,
+}
+
+#[derive(Clone, Copy)]
+struct GadgetDefinition {
+    name: &'static str,
+    vendor: &'static str,
+    product: &'static str,
+    id_vendor: u16,
+    id_product: u16,
+    default_function: &'static str,
+    configuration_description: &'static str,
 }
 
 pub fn discover_udcs() -> Vec<String> {
-    let mut udcs: Vec<String> = vec!();
+    let mut udcs: Vec<String> = vec![];
 
     for entry in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH)) {
         udcs.push(entry);
@@ -63,317 +81,371 @@ pub fn discover_udcs() -> Vec<String> {
 }
 
 impl UDC {
-    fn detect_netboot_mode() -> bool {
-        /* Netboot hook creates /dev/nbd0 and starts a NBD client */
-        return PathBuf::from("/dev/nbd0").exists();
+    fn stable_serialnumber(identity: &str) -> String {
+        let mut hash = 0xcbf29ce484222325_u64;
+        for byte in identity.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        format!("{hash:016x}")
     }
 
-    fn detect_tethering_mode() -> Result<bool, Box<dyn std::error::Error>> {
-        /* Tethering mode enables IP forwarding */
-        let state = sysfs_read(PathBuf::from(SYSFS_PROC_BASE_PATH).join(NET_PATH).join(IPV4_PATH).join(FORWARD_NODE))?;
-        if state == "0" {
-            return Ok(false);
-        } else if state == "1" {
-            return Ok(true);
+    fn device_serialnumber() -> Result<String, Box<dyn Error>> {
+        if let Ok(machine_id) = sysfs_read(MACHINE_ID_PATH)
+            && !machine_id.is_empty()
+        {
+            return Ok(Self::stable_serialnumber(&machine_id));
         }
 
-        unreachable!("IP forwarding state is either 0 or 1");
+        let compatible = sysfs_read(PathBuf::from(DEVICE_TREE_BASE_PATH).join(COMPATIBLE_NODE))?;
+        let identity = compatible
+            .split('\0')
+            .next()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("usb-signaller");
+        Ok(Self::stable_serialnumber(identity))
     }
 
-    fn is_enabled(udc_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
-        let state = sysfs_read(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH).join(udc_name).join(STATE_NODE))?;
-        if state == "attached" || state == "not attached" {
-            return Ok(false);
-        } else {
-            return Ok(true);
+    fn owned_mode(gadget_name: &str) -> Option<UDCMode> {
+        match gadget_name {
+            DEVELOPER_GADGET_NAME => Some(UDCMode::Developer),
+            TETHERING_GADGET_NAME => Some(UDCMode::Tethering),
+            MTP_GADGET_NAME => Some(UDCMode::MTP),
+            ACCESSORY_GADGET_NAME => Some(UDCMode::Accessory),
+            _ => None,
         }
     }
 
-    pub fn set_mode(udc: Self, mode: UDCMode) -> Result<Self, Box<dyn std::error::Error>> {
-        println!("Setting mode of UDC {} from {:?} to {:?}", udc.name, udc.mode, mode);
+    fn gadget_definition(mode: &UDCMode) -> Option<GadgetDefinition> {
+        match mode {
+            UDCMode::Developer => Some(GadgetDefinition {
+                name: DEVELOPER_GADGET_NAME,
+                vendor: "Linux Foundation",
+                product: "NCM USB gadget (developer)",
+                id_vendor: 0x1D6B,
+                id_product: 0x0103,
+                default_function: "ncm.usb0",
+                configuration_description: "Developer mode",
+            }),
+            UDCMode::Tethering => Some(GadgetDefinition {
+                name: TETHERING_GADGET_NAME,
+                vendor: "Linux Foundation",
+                product: "NCM USB gadget (tethering)",
+                id_vendor: 0x1D6B,
+                id_product: 0x0103,
+                default_function: "ncm.usb0",
+                configuration_description: "Tethering mode",
+            }),
+            UDCMode::MTP => Some(GadgetDefinition {
+                name: MTP_GADGET_NAME,
+                vendor: "Linux Foundation",
+                product: "FunctionFS USB gadget (MTP)",
+                id_vendor: 0x1D6B,
+                id_product: 0x0105,
+                default_function: "ffs.mtp",
+                configuration_description: "MTP mode",
+            }),
+            UDCMode::Accessory => Some(GadgetDefinition {
+                name: ACCESSORY_GADGET_NAME,
+                vendor: "Google Inc.",
+                product: "Android Open Accessory (accessory)",
+                id_vendor: 0x18D1,
+                id_product: 0x2D00,
+                default_function: "ffs.accessory",
+                configuration_description: "Accessory mode",
+            }),
+            UDCMode::Charging | UDCMode::Netboot | UDCMode::Unknown => None,
+        }
+    }
 
-        /* Prevent setting the same mode */
-        if udc.mode == mode {
-            eprintln!("Already in requested mode: {:?}, ignoring request", udc.mode);
-            let new_udc = UDC::load(&udc.name)?;
-            return Ok(new_udc);
+    fn stop_service_best_effort(service: &str) {
+        if let Err(error) = service_stop(service) {
+            eprintln!("Failed to stop userspace service '{service}': {error}");
+        }
+    }
+
+    fn stop_owned_mode_resources(mode: &UDCMode) -> Result<(), Box<dyn Error>> {
+        match mode {
+            UDCMode::Developer => Self::stop_service_best_effort(DEVELOPER_SERVICE),
+            UDCMode::Tethering => Self::stop_service_best_effort(TETHERING_SERVICE),
+            UDCMode::MTP => {
+                /* The FunctionFS daemon must release its endpoints before unmounting. */
+                Self::stop_service_best_effort(MTP_SERVICE);
+                sysfs_umount_functionfs(MTP_FUNCTIONFS_PATH)?;
+            }
+            UDCMode::Accessory | UDCMode::Charging | UDCMode::Netboot | UDCMode::Unknown => {}
         }
 
-        /* Check if we are in readonly mode such as Netboot to prevent changing mode */
+        return Ok(());
+    }
+
+    fn activate_owned_gadget(
+        gadget_name: &str,
+        mode: &UDCMode,
+        udc_name: &str,
+    ) -> Result<(), Box<dyn Error>> {
+        match mode {
+            UDCMode::Developer => {
+                /* NCM gets its usable network-interface name only after binding. */
+                ConfigFsGadget::enable(gadget_name, udc_name)?;
+                service_start(DEVELOPER_SERVICE).map_err(|error| {
+                    format!("Failed to start userspace service '{DEVELOPER_SERVICE}': {error}")
+                })?;
+            }
+            UDCMode::Tethering => {
+                /* NCM gets its usable network-interface name only after binding. */
+                ConfigFsGadget::enable(gadget_name, udc_name)?;
+                service_start(TETHERING_SERVICE).map_err(|error| {
+                    format!("Failed to start userspace service '{TETHERING_SERVICE}': {error}")
+                })?;
+            }
+            UDCMode::MTP => {
+                /* FunctionFS must be populated by its daemon before the gadget is bound. */
+                sysfs_mount_functionfs("mtp", MTP_FUNCTIONFS_PATH)?;
+                service_start(MTP_SERVICE).map_err(|error| {
+                    format!("Failed to start userspace service '{MTP_SERVICE}': {error}")
+                })?;
+                ConfigFsGadget::enable(gadget_name, udc_name)?;
+            }
+            UDCMode::Accessory => {
+                ConfigFsGadget::enable(gadget_name, udc_name)?;
+            }
+            UDCMode::Charging | UDCMode::Netboot | UDCMode::Unknown => {
+                return Err(format!("Cannot activate gadget for mode '{mode:?}'").into());
+            }
+        }
+
+        return Ok(());
+    }
+
+    fn cleanup_owned_gadget(gadget_name: &str) -> Result<(), Box<dyn Error>> {
+        let mode = Self::owned_mode(gadget_name)
+            .ok_or_else(|| format!("Refusing to clean up foreign gadget '{gadget_name}'"))?;
+
+        if !discover_gadgets()
+            .iter()
+            .any(|candidate| candidate == gadget_name)
+        {
+            return Ok(());
+        }
+
+        ConfigFsGadget::disable(gadget_name)?;
+        Self::stop_owned_mode_resources(&mode)?;
+        ConfigFsGadget::delete(gadget_name)?;
+
+        return Ok(());
+    }
+
+    /// Remove every ConfigFS gadget owned by usb-signaller.
+    ///
+    /// All gadgets are unbound before any userspace resources are stopped, and
+    /// all resources are stopped before any gadget is deleted. Gadgets with
+    /// names outside usb-signaller's exact managed set are never touched.
+    pub fn cleanup_owned_gadgets() -> Result<(), Box<dyn Error>> {
+        let owned_gadgets = discover_gadgets()
+            .into_iter()
+            .filter_map(|name| Self::owned_mode(&name).map(|mode| (name, mode)))
+            .collect::<Vec<(String, UDCMode)>>();
+
+        /* Binding is the lifecycle authority: unbind every owned gadget first. */
+        for (name, _) in &owned_gadgets {
+            ConfigFsGadget::disable(name)?;
+        }
+
+        /* Services and FunctionFS may be torn down only after unbinding. */
+        for (_, mode) in &owned_gadgets {
+            Self::stop_owned_mode_resources(mode)?;
+        }
+
+        for (name, _) in &owned_gadgets {
+            ConfigFsGadget::delete(name)?;
+        }
+
+        return Ok(());
+    }
+
+    pub fn set_mode(udc: Self, mode: UDCMode) -> Result<Self, Box<dyn Error>> {
+        println!(
+            "Setting mode of UDC {} from {:?} to {:?}",
+            udc.name, udc.mode, mode
+        );
+
+        match mode {
+            UDCMode::Unknown => return Err("Cannot set UDC to mode 'Unknown'".into()),
+            UDCMode::Netboot => {
+                return Err("Cannot set UDC to read-only mode 'Netboot'".into());
+            }
+            _ => {}
+        }
+
+        /* Refresh first so lifecycle decisions are based on the ConfigFS binding. */
+        let udc = Self::load(&udc.name)?;
+
         if udc.mode == UDCMode::Netboot {
             eprintln!("Cannot change read-only mode: {:?}", udc.mode);
-            let new_udc = UDC::load(&udc.name)?;
-            return Ok(new_udc);
+            return Ok(udc);
         }
 
-        /* Prepare mode switch by creating new gadget with all configuration */
-        println!("Preparing gadget mode switch");
-        let name;
-        let binding = sysfs_read(PathBuf::from(DEVICE_TREE_BASE_PATH).join(COMPATIBLE_NODE))?;
-        let serialnumber = binding.split("\0").collect::<Vec<&str>>().first().map_or("usb-signaller", |v| v);
-        let vendor;
-        let product;
-        let id_vendor;
-        let id_product;
-        let default_function;
-        let configuration_description;
-
-        match mode {
-            UDCMode::Developer => {
-                name = "usb-signaller-developer";
-                vendor = "Linux Foundation";
-                product = "NCM USB gadget (developer)";
-                id_vendor = 0x1D6B; /* Linux Foundation */
-                id_product = 0x0103; /* NCM gadget */
-                default_function = "ncm.usb0";
-                configuration_description = "Developer mode";
-            },
-            UDCMode::Tethering => {
-                name = "usb-signaller-tethering";
-                vendor = "Linux Foundation";
-                product = "NCM USB gadget (tethering)";
-                id_vendor = 0x1D6B; /* Linux Foundation */
-                id_product = 0x0103; /* NCM gadget */
-                default_function = "ncm.usb0";
-                configuration_description = "Tethering mode";
-            },
-            UDCMode::MTP => {
-                name = "usb-signaller-mtp";
-                vendor = "Linux Foundation";
-                product = "FunctionFS USB gadget (MTP)";
-                id_vendor = 0x1D6B; /* Linux Foundation */
-                id_product = 0x0105; /* FunctionFS gadget */
-                default_function = "ffs.mtp";
-                configuration_description = "MTP mode";
-            },
-            UDCMode::Accessory => {
-                name = "usb-signaller-accessory";
-                vendor = "Google Inc.";
-                product = "Android Open Accessory (accessory)";
-                id_vendor = 0x18D1; /* Google Inc. */
-                id_product = 0x2D00; /* Android Open Accessory (accessory) */
-                default_function = "ffs.accessory";
-                configuration_description = "Accessory mode";
-            },
-            UDCMode::Charging => {
-                /* Disable current gadget and userspace services to enforce charging-only */
-                if let Some(gadget) = udc.gadget {
-                    /* 
-                     * Services: ignore errors since these services might 
-                     * not be running when starting up. Errors are logged.
-                     */
-                    match udc.mode {
-                        UDCMode::Developer => {
-                            let _ = service_stop("usb-moded-developer-mode");
-                        },
-                        UDCMode::Tethering => {
-                            let _ = service_stop("usb-moded-tethering-mode");
-                        },
-                        UDCMode::MTP => {
-                            /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                            let _ = service_stop("usb-moded-mtp-mode");
-                            let _ = sysfs_umount_functionfs("/dev/mtp");
-                        }
-                        _ => {
-                            println!("No service needs to be ended for mode {mode:?}");
-                        }
-                    }
-
-                    /* Gadget */
-                    let _ = ConfigFsGadget::disable(gadget.name.as_str());
-                    ConfigFsGadget::delete(gadget.name.as_str())?;
+        let old_owned_gadget = match udc.gadget.as_ref() {
+            Some(gadget) => match Self::owned_mode(&gadget.name) {
+                Some(old_mode) => Some((gadget.name.clone(), old_mode)),
+                None => {
+                    return Err(format!(
+                        "UDC '{}' is controlled by foreign gadget '{}'; refusing to replace it",
+                        udc.name, gadget.name
+                    )
+                    .into());
                 }
+            },
+            None => None,
+        };
 
-                return UDC::load(&udc.name);
-            },
-            UDCMode::Unknown => {
-                return Err("Cannot set UDC to mode 'Unknown'".into());
-            },
-            UDCMode::Netboot => {
-                return Err("Cannot set UDC to readonly mode 'Netboot'".into());
-            }
+        if mode == UDCMode::Charging {
+            Self::cleanup_owned_gadgets()?;
+            return Self::load(&udc.name);
         }
 
-        /* Create new gadget with new configuration */
+        if udc.mode == mode {
+            if let Some(gadget) = &udc.gadget {
+                println!(
+                    "Already in requested mode: {:?}, ensuring its userspace service is active",
+                    udc.mode
+                );
+                Self::activate_owned_gadget(&gadget.name, &mode, &udc.name)?;
+                return Self::load(&udc.name);
+            }
+
+            return Ok(udc);
+        }
+
+        let definition = Self::gadget_definition(&mode)
+            .ok_or_else(|| format!("Mode '{mode:?}' has no gadget definition"))?;
+
+        /* Remove a stale, unbound instance of the requested owned gadget. */
+        if discover_gadgets()
+            .iter()
+            .any(|candidate| candidate == definition.name)
+        {
+            let target_binding = ConfigFsGadget::udc_binding(definition.name)?;
+            if !target_binding.is_empty() {
+                return Err(format!(
+                    "Requested gadget '{}' is already bound to UDC '{}'",
+                    definition.name, target_binding
+                )
+                .into());
+            }
+            Self::cleanup_owned_gadget(definition.name)?;
+        }
+
+        let serialnumber = Self::device_serialnumber()?;
+
         println!("Creating new gadget with requested configuration");
-        let new_gadget = ConfigFsGadget::create(name, id_vendor, id_product, vendor, product, serialnumber, default_function, configuration_description)?;
-
-        /* If all preparations went well, disable current gadget and enable new one */
-        println!("Disabling current active gadget");
-        if let Some(ref gadget) = udc.gadget {
-            /* 
-             * Services: ignore errors since these services might 
-             * not be running when starting up. Errors are logged.
-             */
-            match udc.mode {
-                UDCMode::Developer => {
-                    let _ = service_stop("usb-moded-developer-mode");
-                },
-                UDCMode::Tethering => {
-                    let _ = service_stop("usb-moded-tethering-mode");
-                },
-                UDCMode::MTP => {
-                    /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                    let _ = service_stop("usb-moded-mtp-mode");
-                    let _ = sysfs_umount_functionfs("/dev/mtp");
+        let new_gadget = match ConfigFsGadget::create(
+            definition.name,
+            definition.id_vendor,
+            definition.id_product,
+            definition.vendor,
+            definition.product,
+            &serialnumber,
+            definition.default_function,
+            definition.configuration_description,
+        ) {
+            Ok(gadget) => gadget,
+            Err(error) => {
+                let mut message = format!("Failed to create gadget '{}': {error}", definition.name);
+                if let Err(cleanup_error) = Self::cleanup_owned_gadget(definition.name) {
+                    message.push_str(&format!("; cleanup also failed: {cleanup_error}"));
                 }
-                _ => {
-                    println!("No service needs to be ended for mode {mode:?}");
-                }
+                return Err(message.into());
             }
+        };
 
-            /* Disable gadget, if necessary */
-            let _ = ConfigFsGadget::disable(gadget.name.as_str());
-        }
-
-        /* Launch userspace services needed for gadget */
-        println!("Launching userspace services and enable new gadget");
-        match mode {
-            UDCMode::Developer => {
-                /* Enable gadget first */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+        /* Release the current owned gadget before claiming the UDC. */
+        if let Some((old_name, old_mode)) = &old_owned_gadget {
+            ConfigFsGadget::disable(old_name)?;
+            if let Err(stop_error) = Self::stop_owned_mode_resources(old_mode) {
+                let mut message =
+                    format!("Failed to stop resources for old gadget '{old_name}': {stop_error}");
+                if let Err(cleanup_error) = Self::cleanup_owned_gadget(&new_gadget.name) {
+                    message.push_str(&format!("; new gadget cleanup failed: {cleanup_error}"));
                 }
-
-                /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-developer-mode") {
-                    println!("Gadget userspace service started: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+                if let Err(rollback_error) =
+                    Self::activate_owned_gadget(old_name, old_mode, &udc.name)
+                {
+                    message.push_str(&format!("; old gadget rollback failed: {rollback_error}"));
                 }
-            },
-            UDCMode::Tethering => {
-                /* Enable gadget first */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
-                }
-
-                /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-tethering-mode") {
-                    println!("Gadget userspace service started: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
-                }
-            },
-            UDCMode::MTP => {
-                /* FunctionFS requires to mount first before the daemon starts */
-                if let Ok(()) = sysfs_mount_functionfs("mtp", "/dev/mtp") {
-                    println!("Gadget FunctionFS mounted: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to mount gadget FunctionFS: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
-                }
-
-                /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-mtp-mode") {
-                    println!("Gadget userspace service started: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
-                }
-
-                /* Enable gadget now */
-                if let Ok(()) = ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
-                    println!("Gadget enabled: {}", new_gadget.name);
-                } else {
-                    eprintln!("Failed to enable gadget: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
-                }
-            }
-            _ => {
-                println!("No service needs to be started for mode {mode:?}");
+                return Err(message.into());
             }
         }
 
-        /* If we get to this point, the new gadget is activated, remove the old gadget */
-        if let Some(gadget) = udc.gadget {
-            println!("Removing old gadget: {}", gadget.name);
-            ConfigFsGadget::delete(gadget.name.as_str())?;
+        println!("Activating new gadget: {}", new_gadget.name);
+        if let Err(activation_error) =
+            Self::activate_owned_gadget(&new_gadget.name, &mode, &udc.name)
+        {
+            let mut message = format!(
+                "Failed to activate gadget '{}': {activation_error}",
+                new_gadget.name
+            );
+
+            if let Err(cleanup_error) = Self::cleanup_owned_gadget(&new_gadget.name) {
+                message.push_str(&format!("; cleanup also failed: {cleanup_error}"));
+            }
+
+            if let Some((old_name, old_mode)) = &old_owned_gadget
+                && let Err(rollback_error) =
+                    Self::activate_owned_gadget(old_name, old_mode, &udc.name)
+            {
+                message.push_str(&format!("; old gadget rollback failed: {rollback_error}"));
+            }
+
+            return Err(message.into());
         }
 
-        /* Update UDC structure */
-        let new_udc = UDC::load(&udc.name)?;
+        /* The old gadget is known-owned and was successfully unbound above. */
+        if let Some((old_name, _)) = old_owned_gadget {
+            println!("Removing old gadget: {old_name}");
+            ConfigFsGadget::delete(&old_name)?;
+        }
 
-        return Ok(new_udc);
+        return Self::load(&udc.name);
     }
 
-    pub fn load(udc_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let mut mode = UDCMode::Charging;
-        let mut gadget = None;
-
-        /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
-        let enabled = Self::is_enabled(udc_name)?;
-
-        /* Try to find a gadget assigned to the UDC, if enabled */
-        if enabled {
-            for entry in discover_gadgets() {
-                let entry = ConfigFsGadget::load(&entry)?; 
-                if udc_name == entry.udc {
-                    if entry.enabled {
-                        /* USB Ethernet NCM gadget */
-                        if entry.configs[0].functions[0].name.starts_with("ncm.") {
-                            /* Tethering mode allows IP forwarding such as using mobile data */
-                            if Self::detect_tethering_mode()? {
-                                mode = UDCMode::Tethering;
-                            /* Netboot enforces the USB port into an readonly state */
-                            } else if Self::detect_netboot_mode() {
-                                mode = UDCMode::Netboot;
-                            /* Developer mode only allows local data transfer */
-                            } else {
-                                mode = UDCMode::Developer;
-                            }
-                        /* USB FunctionFS MTP gadget */
-                        } else if entry.configs[0].functions[0].name.starts_with("ffs.mtp") {
-                            mode = UDCMode::MTP;
-                        /* USB FunctionFS Accessory gadget */
-                        } else if entry.configs[0].functions[0].name.starts_with("ffs.accessory") {
-                            mode = UDCMode::Accessory;
-                        } else {
-                            mode = UDCMode::Unknown;
-                            eprintln!("Cannot determine mode for gadget function {}", entry.configs[0].functions[0].name);
-                        }
-                    }
-                    gadget = Some(entry);
-                    break;
-                }
-            }
+    pub fn load(udc_name: &str) -> Result<Self, Box<dyn Error>> {
+        let udc_path = PathBuf::from(SYSFS_CLASS_BASE_PATH)
+            .join(UDC_PATH)
+            .join(udc_name);
+        if !udc_path.exists() {
+            return Err(format!("UDC does not exist: {}", udc_path.display()).into());
         }
+
+        let mut gadget: Option<ConfigFsGadget> = None;
+
+        /* A gadget's UDC attribute is authoritative, independent of link state. */
+        for gadget_name in discover_gadgets() {
+            if ConfigFsGadget::udc_binding(&gadget_name)? != udc_name {
+                continue;
+            }
+
+            if let Some(ref existing) = gadget {
+                return Err(format!(
+                    "Multiple gadgets ('{}' and '{}') claim UDC '{udc_name}'",
+                    existing.name, gadget_name
+                )
+                .into());
+            }
+
+            gadget = Some(ConfigFsGadget::load(&gadget_name)?);
+        }
+
+        let enabled = gadget.is_some();
+        let mode = gadget
+            .as_ref()
+            .and_then(|bound_gadget| Self::owned_mode(&bound_gadget.name))
+            .unwrap_or(if enabled {
+                UDCMode::Unknown
+            } else {
+                UDCMode::Charging
+            });
 
         return Ok(Self {
             name: udc_name.to_string(),
@@ -387,6 +459,55 @@ impl UDC {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owned_mode_requires_an_exact_gadget_name() {
+        assert_eq!(
+            UDC::owned_mode("usb-signaller-developer"),
+            Some(UDCMode::Developer)
+        );
+        assert_eq!(
+            UDC::owned_mode("usb-signaller-tethering"),
+            Some(UDCMode::Tethering)
+        );
+        assert_eq!(UDC::owned_mode("usb-signaller-mtp"), Some(UDCMode::MTP));
+        assert_eq!(
+            UDC::owned_mode("usb-signaller-accessory"),
+            Some(UDCMode::Accessory)
+        );
+
+        assert_eq!(UDC::owned_mode("usb-signaller"), None);
+        assert_eq!(UDC::owned_mode("usb-signaller-developer-old"), None);
+        assert_eq!(UDC::owned_mode("foreign-ncm-gadget"), None);
+    }
+
+    #[test]
+    fn gadget_definitions_round_trip_through_owned_names() {
+        for mode in [
+            UDCMode::Developer,
+            UDCMode::Tethering,
+            UDCMode::MTP,
+            UDCMode::Accessory,
+        ] {
+            let definition = UDC::gadget_definition(&mode).unwrap();
+            assert_eq!(UDC::owned_mode(definition.name), Some(mode));
+        }
+
+        assert!(UDC::gadget_definition(&UDCMode::Charging).is_none());
+        assert!(UDC::gadget_definition(&UDCMode::Netboot).is_none());
+        assert!(UDC::gadget_definition(&UDCMode::Unknown).is_none());
+    }
+
+    #[test]
+    fn serialnumber_hash_is_stable_without_exposing_identity() {
+        let serial = UDC::stable_serialnumber("712715da8a724d8bb64d7548fbe6211d");
+        assert_eq!(
+            serial,
+            UDC::stable_serialnumber("712715da8a724d8bb64d7548fbe6211d")
+        );
+        assert_ne!(serial, "712715da8a724d8bb64d7548fbe6211d");
+        assert_eq!(serial.len(), 16);
+    }
 
     #[test]
     #[ignore = "Requires hardware with an UDC, use ./scripts/run-tests"]

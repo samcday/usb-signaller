@@ -18,8 +18,10 @@ BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  systemd-rpm-macros
 
 Requires:       dbus
+Requires:       dnsmasq
+Requires:       kmod
 Requires:       NetworkManager
-Requires:       net-tools
+Requires:       iproute
 %{?systemd_requires}
 
 %description

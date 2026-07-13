@@ -34,6 +34,9 @@ _stop_unudhcpd() {
 }
 
 up() {
+    # Remove a stale transient profile left by an interrupted daemon.
+    nmcli connection delete "$CONNECTION_NAME" >/dev/null 2>&1 || true
+
     # Bring interface and NetworkManager connection up
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
         ifname "$IFACE" ipv4.method manual ipv4.addresses "$IP_ADDRESS_SERVER"/16
@@ -48,12 +51,12 @@ down() {
     _stop_unudhcpd "$IFACE"
 
     # Bring NetworkManager connection down
-    nmcli connection down "$CONNECTION_NAME"
-    nmcli connection delete "$CONNECTION_NAME"
+    nmcli connection down "$CONNECTION_NAME" >/dev/null 2>&1 || true
+    nmcli connection delete "$CONNECTION_NAME" >/dev/null 2>&1 || true
 
     # NetworkManager brings the interface up automatically,
     # but doesn't remove it when bringing down.
-    ifconfig "$IFACE" down
+    ip link set dev "$IFACE" down 2>/dev/null || true
 }
 
 case $1 in

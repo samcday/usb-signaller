@@ -12,7 +12,7 @@ usb-signaller has a usb-moded compatible DBus interface, but is reimplemented in
 - [x] Handle missing kernel drivers such as chargers, including false prompts.
 - [x] Should not depend on a specific node like usb-moded does (`/sys/class/power_supply/usb`)
 - [x] USB role switching support
-- [ ] Universal cable detection
+- [x] Universal cable detection for kernel-negotiated Type-C dual-role ports
 
 ## Build
 
@@ -46,6 +46,38 @@ the following init systems are supported:
 
 - systemd
 - OpenRC
+
+### Automatic dual-role policy
+
+On a Type-C dual-role port, the kernel Type-C stack must remain the authority
+for cable and role negotiation. usb-signaller can observe that result and
+automatically activate a gadget only when all of these are true:
+
+- a Type-C partner is present;
+- the Type-C data role is `device`;
+- the matching USB controller role is also `device`.
+
+When the negotiated role is `host`, or the cable is removed, usb-signaller
+withdraws only gadgets it owns. It does not force the controller role as part
+of automatic policy, since doing that cannot negotiate Type-C power or make a
+host port source VBUS.
+
+Automatic policy is opt-in. Set `USB_SIGNALLER_AUTO_MODE` to the gadget mode
+that should be activated for a negotiated device role. For example, a systemd
+installation can use `/etc/usb-signaller.conf`:
+
+```sh
+USB_SIGNALLER_AUTO_MODE=tethering_mode
+```
+
+An example file with that policy is included at
+`distro/usb-signaller-auto-tethering.conf`.
+
+Supported automatic modes are `developer_mode`, `tethering_mode`,
+`charging_only`, and `mtp_ffs_mode`. Automatic discovery currently requires
+exactly one Type-C port and one USB role switch. Repeated sysfs observations
+are used so that partner and controller changes can settle before a gadget is
+bound.
 
 ## DBus API
 
