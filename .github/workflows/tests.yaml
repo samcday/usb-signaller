@@ -33,6 +33,14 @@ jobs:
       - name: Code style
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Network helper tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          shellcheck distro/scripts/*.sh scripts/run-tests tests/*.sh
+          shellcheck -s sh -e SC2034 distro/openrc/*
+          sh tests/test-network-helpers.sh
+
       - name: Compile
         run: cargo build --locked --all-targets
 

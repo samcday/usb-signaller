@@ -9,9 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Specify license in Cargo.toml.
+- Automatic gadget policy for kernel-negotiated Type-C device roles.
+- Stable USB serial and NCM MAC addresses.
+- Management-only developer NCM networking with a sleep inhibitor.
+- VM-backed ConfigFS tests and network-helper tests.
+
+### Changed
+- Make owned gadget transitions transactional and periodically reconciled.
+- Use private NetworkManager profile UUIDs for safe, idempotent cleanup.
 
 ### Fixed
 - Binary path of rc-service.
+- Clean up interrupted gadget transitions and stale FunctionFS state.
+- Avoid changing global IPv4 forwarding state during tethering teardown.
 
 ## [0.3.0] - 2026-06-29
 

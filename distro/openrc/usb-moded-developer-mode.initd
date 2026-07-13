@@ -1,13 +1,24 @@
 #!/sbin/openrc-run
 
-description="USB Moded Developer Mode"
-command="usb-moded-developer-mode"
-command_args="up"
+description="USB Signaller Developer Management Link"
+supervisor="supervise-daemon"
+command="/usr/bin/usb-moded-developer-mode"
+command_args="serve"
+respawn_delay=1
+respawn_max=0
 
 depends() {
     need net
 }
 
-stop() {
-    usb-moded-developer-mode down
+start_pre() {
+    /usr/bin/usb-moded-developer-mode up
+}
+
+start_post() {
+    /usr/bin/usb-moded-developer-mode verify
+}
+
+stop_post() {
+    /usr/bin/usb-moded-developer-mode down
 }

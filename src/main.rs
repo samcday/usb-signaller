@@ -50,6 +50,7 @@ const DBUS_PATH: &str = "/com/meego/usb_moded";
 const AUTO_MODE_ENV: &str = "USB_SIGNALLER_AUTO_MODE";
 const AUTO_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const AUTO_RETRY_INTERVAL: Duration = Duration::from_secs(2);
+const AUTO_RECONCILE_INTERVAL: Duration = Duration::from_secs(10);
 
 static TRANSITION_LOCK: Mutex<()> = Mutex::new(());
 
@@ -282,6 +283,28 @@ fn apply_automatic_state(
     }
 }
 
+fn automatic_reconcile_due(
+    observed: CableState,
+    handled: Option<CableState>,
+    health_check_due: bool,
+) -> bool {
+    handled != Some(observed) || health_check_due
+}
+
+fn automatic_state_matches_reported_mode(
+    observed: CableState,
+    device_mode: &UDCMode,
+    reported_mode: &str,
+) -> bool {
+    match observed {
+        CableState::DeviceReady => reported_mode == udcmode_to_string(device_mode),
+        CableState::Host => reported_mode == "host_mode",
+        CableState::Detached | CableState::DevicePending | CableState::Conflict => {
+            matches!(reported_mode, "charging_only" | "disconnected")
+        }
+    }
+}
+
 fn emit_blocking_usb_event(connection: &Connection, event: &str) {
     if let Err(error) = connection.emit_signal(
         None::<&str>,
@@ -307,6 +330,7 @@ fn start_auto_mode(connection: Connection, device_mode: UDCMode) {
             let mut stable_samples = 0_u8;
             let mut handled = None;
             let mut retry_after = Instant::now();
+            let mut reconcile_after = Instant::now();
             let mut last_observation_error = None;
 
             loop {
@@ -320,6 +344,7 @@ fn start_auto_mode(connection: Connection, device_mode: UDCMode) {
                             candidate = Some(observed);
                             stable_samples = 1;
                             retry_after = Instant::now();
+                            reconcile_after = Instant::now();
                         }
 
                         let required_samples = if observed == CableState::DeviceReady {
@@ -328,17 +353,33 @@ fn start_auto_mode(connection: Connection, device_mode: UDCMode) {
                             1
                         };
 
+                        let now = Instant::now();
                         if stable_samples >= required_samples
-                            && handled != Some(observed)
-                            && Instant::now() >= retry_after
+                            && automatic_reconcile_due(
+                                observed,
+                                handled,
+                                now >= reconcile_after,
+                            )
+                            && now >= retry_after
                         {
+                            let state_changed = handled != Some(observed);
+                            let previous_mode = mode_request();
+                            let mode_changed = !automatic_state_matches_reported_mode(
+                                observed,
+                                &device_mode,
+                                &previous_mode,
+                            );
                             match apply_automatic_state(observed, &device_mode) {
                                 Ok(actual_mode) => {
                                     println!(
                                         "Automatic DRD reconciled {observed:?} as {actual_mode}"
                                     );
-                                    emit_blocking_usb_event(&connection, &actual_mode);
+                                    if state_changed || mode_changed {
+                                        emit_blocking_usb_event(&connection, &actual_mode);
+                                    }
                                     handled = Some(observed);
+                                    reconcile_after =
+                                        Instant::now() + AUTO_RECONCILE_INTERVAL;
                                 }
                                 Err(error) => {
                                     eprintln!(
@@ -357,6 +398,7 @@ fn start_auto_mode(connection: Connection, device_mode: UDCMode) {
                         }
                         candidate = None;
                         stable_samples = 0;
+                        handled = None;
                     }
                 }
 
@@ -516,6 +558,64 @@ mod tests {
         assert_eq!(string_to_udcmode("netboot_mode").unwrap(), UDCMode::Netboot);
         assert!(string_to_udcmode("host_mode").is_err());
         assert!(string_to_udcmode("bogus").is_err());
+    }
+
+    #[test]
+    fn automatic_states_get_periodic_health_reconciliation() {
+        assert!(automatic_reconcile_due(
+            CableState::DeviceReady,
+            None,
+            false
+        ));
+        assert!(!automatic_reconcile_due(
+            CableState::DeviceReady,
+            Some(CableState::DeviceReady),
+            false
+        ));
+        assert!(automatic_reconcile_due(
+            CableState::DeviceReady,
+            Some(CableState::DeviceReady),
+            true
+        ));
+        assert!(automatic_reconcile_due(
+            CableState::Detached,
+            Some(CableState::Detached),
+            true
+        ));
+    }
+
+    #[test]
+    fn periodic_noop_reconciliation_does_not_look_like_a_mode_change() {
+        assert!(automatic_state_matches_reported_mode(
+            CableState::DeviceReady,
+            &UDCMode::Developer,
+            "developer_mode"
+        ));
+        assert!(!automatic_state_matches_reported_mode(
+            CableState::DeviceReady,
+            &UDCMode::Developer,
+            "tethering_mode"
+        ));
+        assert!(automatic_state_matches_reported_mode(
+            CableState::Host,
+            &UDCMode::Developer,
+            "host_mode"
+        ));
+        assert!(automatic_state_matches_reported_mode(
+            CableState::Detached,
+            &UDCMode::Developer,
+            "disconnected"
+        ));
+        assert!(automatic_state_matches_reported_mode(
+            CableState::Detached,
+            &UDCMode::Developer,
+            "charging_only"
+        ));
+        assert!(!automatic_state_matches_reported_mode(
+            CableState::Detached,
+            &UDCMode::Developer,
+            "developer_mode"
+        ));
     }
 
     #[test]

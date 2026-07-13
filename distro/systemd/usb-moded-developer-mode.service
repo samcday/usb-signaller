@@ -1,13 +1,18 @@
 [Unit]
-Description=USB Moded Developer Mode
-Wants=network.target
-After=network.target
+Description=USB Signaller Developer Management Link
+PartOf=usb-signaller.service
+BindsTo=NetworkManager.service
+After=usb-signaller.service NetworkManager.service systemd-logind.service
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=usb-moded-developer-mode up
-ExecStop=usb-moded-developer-mode down
-
-[Install]
-WantedBy=multi-user.target
+Type=exec
+RuntimeDirectory=usb-signaller
+RuntimeDirectoryMode=0750
+ExecStartPre=/usr/bin/usb-moded-developer-mode up
+ExecStart=/usr/bin/systemd-inhibit --what=sleep --who=usb-signaller --why=USB-developer-management-link --mode=block /usr/bin/usb-moded-developer-mode serve
+ExecStartPost=/usr/bin/usb-moded-developer-mode verify
+ExecStopPost=-/usr/bin/usb-moded-developer-mode down
+Restart=on-failure
+RestartSec=1s
+TimeoutStartSec=15s
+TimeoutStopSec=10s

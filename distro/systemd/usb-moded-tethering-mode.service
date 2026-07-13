@@ -1,13 +1,13 @@
 [Unit]
-Description=USB Moded Tethering Mode
-Wants=network.target
-After=network.target
+Description=USB Signaller Tethering Mode
+PartOf=usb-signaller.service
+BindsTo=NetworkManager.service
+After=usb-signaller.service NetworkManager.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=usb-moded-tethering-mode up
-ExecStop=usb-moded-tethering-mode down
-
-[Install]
-WantedBy=multi-user.target
+ExecStart=/usr/bin/usb-moded-tethering-mode up
+ExecStop=/usr/bin/usb-moded-tethering-mode down
+TimeoutStartSec=15s
+TimeoutStopSec=10s

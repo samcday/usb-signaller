@@ -64,14 +64,20 @@ host port source VBUS.
 
 Automatic policy is opt-in. Set `USB_SIGNALLER_AUTO_MODE` to the gadget mode
 that should be activated for a negotiated device role. For example, a systemd
-installation can use `/etc/usb-signaller.conf`:
+installation can use `/etc/usb-signaller.conf` to expose a management-only NCM
+link:
 
 ```sh
-USB_SIGNALLER_AUTO_MODE=tethering_mode
+USB_SIGNALLER_AUTO_MODE=developer_mode
 ```
 
-An example file with that policy is included at
-`distro/usb-signaller-auto-tethering.conf`.
+Example developer and tethering policies are included under `distro/`.
+
+Developer mode assigns the device `172.16.42.1/24` and leases an address to
+the USB host without advertising a default route or DNS. While that management
+link is active, the systemd integration holds a sleep inhibitor so a remote
+debug session is not lost to suspend. Tethering mode remains a separate,
+explicit policy.
 
 Supported automatic modes are `developer_mode`, `tethering_mode`,
 `charging_only`, and `mtp_ffs_mode`. Automatic discovery currently requires

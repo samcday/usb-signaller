@@ -5,6 +5,7 @@ files_to_sync:
   - .packit.yaml
 upstream_package_name: usb-signaller
 downstream_package_name: usb-signaller
+upstream_tag_template: v{version}
 
 jobs:
   - job: copr_build

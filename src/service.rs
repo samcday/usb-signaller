@@ -16,29 +16,33 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
 fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let result;
-
-    /* Systemd */
-    if PathBuf::from("/usr/bin/systemctl").exists() {
-        result = Command::new("systemctl").args([command, service]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start systemd service: {service}").into());
-        }
-    /* OpenRC */
-    } else if PathBuf::from("/sbin/rc-service").exists() {
-        result = Command::new("rc-service").args([service, command]).output();
-        if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start OpenRC service: {service}").into());
-        }
+    let (init_system, program, arguments) = if Path::new("/run/systemd/system").is_dir() {
+        ("systemd", "systemctl", [command, service])
+    } else if Path::new("/run/openrc").is_dir() {
+        ("OpenRC", "rc-service", [service, command])
     } else {
-        return Err("Unsupported init system, cannot start service".into());
+        return Err(
+            format!("Unsupported init system, cannot {command} service '{service}'").into(),
+        );
+    };
+
+    let output = Command::new(program).args(arguments).output()?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail = detail.trim();
+        return Err(format!(
+            "Failed to {command} {init_system} service '{service}'{}{}",
+            if detail.is_empty() { "" } else { ": " },
+            detail
+        )
+        .into());
     }
 
-    return Ok(())
+    Ok(())
 }
 
 pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -48,4 +52,3 @@ pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
 pub fn service_stop(service: &str) -> Result<(), Box<dyn std::error::Error>> {
     return service_run(service, "stop");
 }
-

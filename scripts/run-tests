@@ -10,11 +10,40 @@ else
     cargo_runner_cmd="sudo -E"
 fi
 
+modules=(configfs libcomposite u_ether usb_f_fs usb_f_ncm dummy_hcd)
+declare -A initially_loaded=()
+for module in "${modules[@]}"; do
+    if grep -q "^${module} " /proc/modules; then
+        initially_loaded["$module"]=1
+    else
+        initially_loaded["$module"]=0
+    fi
+done
+
+mounted_configfs=0
+cleanup() {
+    local module
+    for module in dummy_hcd usb_f_ncm usb_f_fs u_ether libcomposite; do
+        if [ "${initially_loaded[$module]}" -eq 0 ]; then
+            "${sudo[@]}" modprobe -r "$module" 2>/dev/null || true
+        fi
+    done
+
+    if [ "$mounted_configfs" -eq 1 ]; then
+        "${sudo[@]}" umount /sys/kernel/config 2>/dev/null || true
+    fi
+    if [ "${initially_loaded[configfs]}" -eq 0 ]; then
+        "${sudo[@]}" modprobe -r configfs 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
 # tests require ConfigFS
 "${sudo[@]}" modprobe configfs 2>/dev/null || true
 "${sudo[@]}" mkdir -p /sys/kernel/config
 if ! grep -q ' /sys/kernel/config ' /proc/mounts; then
     "${sudo[@]}" mount -t configfs configfs /sys/kernel/config
+    mounted_configfs=1
 fi
 
 "${sudo[@]}" modprobe libcomposite

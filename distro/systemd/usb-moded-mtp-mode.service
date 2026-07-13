@@ -1,11 +1,10 @@
 [Unit]
-Description=USB Moded MTP Mode
+Description=USB Signaller MTP Mode
+PartOf=usb-signaller.service
+After=usb-signaller.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=usb-moded-mtp-mode up
-ExecStop=usb-moded-mtp-mode down
-
-[Install]
-WantedBy=multi-user.target
+ExecStart=/usr/bin/usb-moded-mtp-mode up
+ExecStop=/usr/bin/usb-moded-mtp-mode down
