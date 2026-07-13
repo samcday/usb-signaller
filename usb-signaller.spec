@@ -1,7 +1,11 @@
 %bcond check 1
 
+# Post-0.3.0 snapshot used by the sargo USB-lab rollout. Keeping the source
+# commit immutable makes conventional and Packit SRPM builds reproducible.
+%global commit 69e38807bbf5be98cc15480ed514a2629071bd92
+
 Name:           usb-signaller
-Version:        0.3.0
+Version:        0.3.0^git20260713
 Release:        %autorelease
 Summary:        USB mode daemon for mainline Linux mobile devices
 
@@ -11,7 +15,7 @@ SourceLicense:  GPL-3.0-or-later
 #   (1): GPL-3.0-or-later
 License:        GPL-3.0-or-later AND (Apache-2.0 OR MIT)
 URL:            https://github.com/samcday/usb-signaller
-Source:         %{url}/archive/%{version}/%{name}-%{version}.tar.gz
+Source:         %{url}/archive/%{commit}/%{name}-%{commit}.tar.gz
 
 BuildRequires:  cargo-rpm-macros >= 24
 BuildRequires:  pkgconfig(dbus-1)
@@ -30,7 +34,7 @@ devices. It provides a legacy-compatible D-Bus interface and manages USB gadget
 modes for mainline kernels.
 
 %prep
-%autosetup -n %{name} -p1
+%autosetup -n %{name}-%{commit} -p1
 %cargo_prep
 
 %generate_buildrequires
@@ -53,10 +57,15 @@ install -Dpm 0644 usb-signaller.service -t %{buildroot}%{_unitdir}
 install -Dpm 0644 distro/systemd/*.service -t %{buildroot}%{_unitdir}
 install -Dpm 0644 com.meego.usb_moded.conf \
     -t %{buildroot}%{_datadir}/dbus-1/system.d
+install -Dpm 0644 distro/usb-signaller-auto-developer.conf \
+    %{buildroot}%{_docdir}/%{name}/examples/usb-signaller-auto-developer.conf
+install -Dpm 0644 distro/usb-signaller-auto-tethering.conf \
+    %{buildroot}%{_docdir}/%{name}/examples/usb-signaller-auto-tethering.conf
 
 %if %{with check}
 %check
 %cargo_test
+sh tests/test-network-helpers.sh
 %endif
 
 %post
@@ -81,6 +90,8 @@ install -Dpm 0644 com.meego.usb_moded.conf \
 %{_unitdir}/usb-moded-mtp-mode.service
 %{_unitdir}/usb-moded-tethering-mode.service
 %{_datadir}/dbus-1/system.d/com.meego.usb_moded.conf
+%{_docdir}/%{name}/examples/usb-signaller-auto-developer.conf
+%{_docdir}/%{name}/examples/usb-signaller-auto-tethering.conf
 
 %changelog
 %autochangelog
