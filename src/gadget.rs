@@ -22,6 +22,7 @@ use std::fs::read_dir;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
+use anyhow;
 
 const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
@@ -137,7 +138,7 @@ impl ConfigFsGadget {
         return configurations;
     }
 
-    fn wait_for_state(udc_name: &str, state: &str) -> Result<(), Box<dyn std::error::Error>> {
+    fn wait_for_state(udc_name: &str, state: &str) -> anyhow::Result<()> {
         for _n in 1..30 {
             thread::sleep(Duration::from_millis(100));
             let value = sysfs_read(
@@ -151,13 +152,12 @@ impl ConfigFsGadget {
             }
         }
 
-        return Err(format!(
+        return Err(anyhow::anyhow!(
             "Enabling/Disabling gadget failed, UDC did not enter '{state}' mode after 3s"
-        )
-        .into());
+        ));
     }
 
-    pub fn enable(gadget_name: &str, udc_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn enable(gadget_name: &str, udc_name: &str) -> anyhow::Result<()> {
         sysfs_write(
             Self::configfs_base_path(gadget_name).join(UDC_NODE),
             udc_name,
@@ -182,7 +182,7 @@ impl ConfigFsGadget {
         return Ok(());
     }
 
-    pub fn disable(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn disable(gadget_name: &str) -> anyhow::Result<()> {
         let udc_name = sysfs_read(Self::configfs_base_path(gadget_name).join(UDC_NODE))?;
         sysfs_write(Self::configfs_base_path(gadget_name).join(UDC_NODE), "\n")?;
 
@@ -201,7 +201,7 @@ impl ConfigFsGadget {
         serialnumber: &str,
         default_function: &str,
         configuration_description: &str,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> anyhow::Result<Self> {
         if Self::configfs_base_path(gadget_name).exists() {
             //return Err(format!("Gadget already exists: {}", Self::configfs_base_path(gadget_name).display()).into());
             ConfigFsGadget::delete(gadget_name)?;
@@ -290,13 +290,12 @@ impl ConfigFsGadget {
         return Self::load(gadget_name);
     }
 
-    pub fn load(gadget_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn load(gadget_name: &str) -> anyhow::Result<Self> {
         if !Self::configfs_base_path(gadget_name).exists() {
-            return Err(format!(
+            return Err(anyhow::anyhow!(
                 "Gadget does not exists: {}",
                 Self::configfs_base_path(gadget_name).display()
-            )
-            .into());
+            ));
         }
 
         /* Load gadget */
@@ -334,7 +333,7 @@ impl ConfigFsGadget {
         });
     }
 
-    pub fn delete(gadget_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn delete(gadget_name: &str) -> anyhow::Result<()> {
         /* Remove configuration, linked functions, and configuration strings */
         for entry in dir_entries(Self::configfs_base_path(gadget_name).join(CONFIGS_PATH)) {
             /* Configuration strings */

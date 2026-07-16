@@ -21,11 +21,12 @@ use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use anyhow;
 
 pub fn sysfs_mount_functionfs(
     function: &str,
     path: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS already mounted at: {path}, ignoring request");
@@ -47,13 +48,13 @@ pub fn sysfs_mount_functionfs(
         ])
         .output();
     if result_mount.is_err() || !result_mount?.status.success() {
-        return Err(format!("Unable to mount FunctionFS at: {path}").into());
+        return Err(anyhow::anyhow!("Unable to mount FunctionFS at: {path}"));
     }
 
     return Ok(());
 }
 
-pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_umount_functionfs(path: &str) -> anyhow::Result<()> {
     /* Cannot unmount if FunctionFS was not mounted before */
     if !PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS not mounted at: {path}, ignoring request");
@@ -63,23 +64,23 @@ pub fn sysfs_umount_functionfs(path: &str) -> Result<(), Box<dyn std::error::Err
     /* Umount */
     let result_umount = Command::new("umount").args([path]).output();
     if result_umount.is_err() || !result_umount?.status.success() {
-        return Err(format!("Unable to umount FunctionFS at: {path}").into());
+        return Err(anyhow::anyhow!("Unable to umount FunctionFS at: {path}"));
     }
 
     /* Remove mount directory */
     let result_rm = sysfs_rm(PathBuf::from(path));
     if result_rm.is_err() {
-        return Err(format!("Unable to remove FunctionFS mount directory: {path}").into());
+        return Err(anyhow::anyhow!("Unable to remove FunctionFS mount directory: {path}"));
     }
 
     return Ok(());
 }
 
-pub fn sysfs_read<P: AsRef<Path>>(path: P) -> Result<String, Box<dyn std::error::Error>> {
+pub fn sysfs_read<P: AsRef<Path>>(path: P) -> anyhow::Result<String> {
     let path = path.as_ref();
 
     if !path.exists() {
-        return Err(format!("Path does not exists: {}, cannot read.", path.display()).into());
+        return Err(anyhow::anyhow!("Path does not exists: {}, cannot read.", path.display()));
     }
 
     let mut file = File::open(path)?;
@@ -90,7 +91,7 @@ pub fn sysfs_read<P: AsRef<Path>>(path: P) -> Result<String, Box<dyn std::error:
     Ok(contents.trim().to_string())
 }
 
-pub fn sysfs_write<P: AsRef<Path>>(path: P, value: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_write<P: AsRef<Path>>(path: P, value: &str) -> anyhow::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(value.as_bytes())?;
 
@@ -100,24 +101,22 @@ pub fn sysfs_write<P: AsRef<Path>>(path: P, value: &str) -> Result<(), Box<dyn s
 pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(
     from: P,
     to: Q,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let from = from.as_ref();
     let to = to.as_ref();
 
     if !from.exists() {
-        return Err(format!(
+        return Err(anyhow::anyhow!(
             "Origin path does not exists: {}, cannot create symlink.",
             from.display()
-        )
-        .into());
+        ));
     }
 
     if to.exists() {
-        return Err(format!(
+        return Err(anyhow::anyhow!(
             "Destination path already exists: {}, cannot create symlink.",
             to.display()
-        )
-        .into());
+        ));
     }
 
     symlink(from, to)?;
@@ -125,15 +124,14 @@ pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(
     Ok(())
 }
 
-pub fn sysfs_mkdir<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_mkdir<P: AsRef<Path>>(path: P) -> anyhow::Result<()> {
     let path = path.as_ref();
 
     if path.exists() {
-        return Err(format!(
+        return Err(anyhow::anyhow!(
             "Path already exists: {}, cannot create directory.",
             path.display()
-        )
-        .into());
+        ))
     }
 
     create_dir_all(path)?;
@@ -141,11 +139,11 @@ pub fn sysfs_mkdir<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-pub fn sysfs_rm<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::error::Error>> {
+pub fn sysfs_rm<P: AsRef<Path>>(path: P) -> anyhow::Result<()> {
     let path = path.as_ref();
 
     if !path.exists() {
-        return Err(format!("Path does not exists: {}, cannot remove.", path.display()).into());
+        return Err(anyhow::anyhow!("Path does not exists: {}, cannot remove.", path.display()));
     }
 
     if path.is_symlink() {

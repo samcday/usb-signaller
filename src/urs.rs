@@ -23,6 +23,7 @@ use crate::utils::dir_entries;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
+use anyhow;
 
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
 const USB_ROLE_PATH: &str = "usb_role";
@@ -55,7 +56,7 @@ pub fn discover_urss() -> Vec<String> {
 }
 
 impl URS {
-    fn wait_for_role(switch_name: &str, role: &str) -> Result<(), Box<dyn std::error::Error>> {
+    fn wait_for_role(switch_name: &str, role: &str) -> anyhow::Result<()> {
         for _n in 1..30 {
             thread::sleep(Duration::from_millis(100));
             let value = sysfs_read(
@@ -70,13 +71,13 @@ impl URS {
             }
         }
 
-        return Err(format!(
+        return Err(anyhow::anyhow!(
             "Switching USB role failed, URS did not report '{role}' role after 3s"
-        )
-        .into());
+        ));
     }
 
-    pub fn set_role(role: &URSRole) -> Result<Self, Box<dyn std::error::Error>> {
+    //pub fn set_role(role: &URSRole) -> anyhow::Result<Self> {
+    pub fn set_role(role: &URSRole) -> anyhow::Result<Self> {
         println!("Setting USB role: {role:?}");
 
         for switch_name in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(USB_ROLE_PATH)) {
@@ -140,10 +141,11 @@ impl URS {
         }
 
         /* If no usb role switcher has been found for UDC, return false */
-        return Err("No USB role switcher found!".into());
+        return Err(anyhow::anyhow!("No USB role switcher found!"));
     }
 
-    pub fn load(switcher_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
+//    pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
+    pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
         let mut udc: Option<UDC> = None;
 
         /* Read current role */

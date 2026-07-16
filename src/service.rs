@@ -18,33 +18,34 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use anyhow;
 
-fn service_run(service: &str, command: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn service_run(service: &str, command: &str) -> anyhow::Result<()> {
     let result;
 
     /* Systemd */
     if PathBuf::from("/usr/bin/systemctl").exists() {
         result = Command::new("systemctl").args([command, service]).output();
         if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start systemd service: {service}").into());
+            return Err(anyhow::anyhow!("Failed to start systemd service: {service}"));
         }
     /* OpenRC */
     } else if PathBuf::from("/sbin/rc-service").exists() {
         result = Command::new("rc-service").args([service, command]).output();
         if result.is_err() || !result?.status.success() {
-            return Err(format!("Failed to start OpenRC service: {service}").into());
+            return Err(anyhow::anyhow!("Failed to start OpenRC service: {service}"));
         }
     } else {
-        return Err("Unsupported init system, cannot start service".into());
+        return Err(anyhow::anyhow!("Unsupported init system, cannot start service"));
     }
 
     return Ok(());
 }
 
-pub fn service_start(service: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn service_start(service: &str) -> anyhow::Result<()> {
     return service_run(service, "start");
 }
 
-pub fn service_stop(service: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub fn service_stop(service: &str) -> anyhow::Result<()> {
     return service_run(service, "stop");
 }

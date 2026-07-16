@@ -22,6 +22,7 @@ use crate::service::{service_start, service_stop};
 use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs};
 use crate::utils::dir_entries;
 use std::path::PathBuf;
+use anyhow;
 
 const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
@@ -68,7 +69,7 @@ impl UDC {
         return PathBuf::from("/dev/nbd0").exists();
     }
 
-    fn detect_tethering_mode() -> Result<bool, Box<dyn std::error::Error>> {
+    fn detect_tethering_mode() -> anyhow::Result<bool> {
         /* Tethering mode enables IP forwarding */
         let state = sysfs_read(
             PathBuf::from(SYSFS_PROC_BASE_PATH)
@@ -85,7 +86,7 @@ impl UDC {
         unreachable!("IP forwarding state is either 0 or 1");
     }
 
-    fn is_enabled(udc_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    fn is_enabled(udc_name: &str) -> anyhow::Result<bool> {
         let state = sysfs_read(
             PathBuf::from(SYSFS_CLASS_BASE_PATH)
                 .join(UDC_PATH)
@@ -99,7 +100,7 @@ impl UDC {
         }
     }
 
-    pub fn set_mode(udc: Self, mode: UDCMode) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn set_mode(udc: Self, mode: UDCMode) -> anyhow::Result<Self> {
         println!(
             "Setting mode of UDC {} from {:?} to {:?}",
             udc.name, udc.mode, mode
@@ -207,10 +208,10 @@ impl UDC {
                 return UDC::load(&udc.name);
             }
             UDCMode::Unknown => {
-                return Err("Cannot set UDC to mode 'Unknown'".into());
+                return Err(anyhow::anyhow!("Cannot set UDC to mode 'Unknown'"));
             }
             UDCMode::Netboot => {
-                return Err("Cannot set UDC to readonly mode 'Netboot'".into());
+                return Err(anyhow::anyhow!("Cannot set UDC to readonly mode 'Netboot'"));
             }
         }
 
@@ -372,7 +373,7 @@ impl UDC {
         return Ok(new_udc);
     }
 
-    pub fn load(udc_name: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn load(udc_name: &str) -> anyhow::Result<Self> {
         let mut mode = UDCMode::Charging;
         let mut gadget = None;
 
