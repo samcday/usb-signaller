@@ -3,28 +3,137 @@ name: Tests
 on: [push]
 
 jobs:
-  test:
-    name: Tests
+  prepare:
+    name: Prepare
+    runs-on: codeberg-tiny
+    container:
+      image: docker.io/alpine:edge
+    steps:
+      - name: Installing dependencies
+        run: apk add nodejs tar rust cargo
+      - name: Checking out repository
+        uses: https://code.forgejo.org/actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - name: Prefetching Rust crates
+        run: cargo fetch
+      - name: Caching Rust crates and repository
+        id: ci-cache
+        uses: https://code.forgejo.org/actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+  build:
+    name: Build
+    needs: prepare 
+    runs-on: codeberg-small
+    container:
+      image: docker.io/alpine:edge
+    steps:
+      - name: Installing dependencies
+        run: |
+          # CI environment
+          apk add nodejs tar
+          # usb-signaller
+          apk add eudev-dev rust cargo
+      - name: Restoring cache
+        uses: https://code.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Building project
+        run: cargo build
+  formatting:
+    name: Code formatting
+    needs: build
     runs-on: codeberg-tiny
     container:
       image: docker.io/alpine:edge
     steps:
       - name: Dependencies
         run: |
-          # clone
-          apk add nodejs
+          # CI environment 
+          apk add nodejs tar
           # usb-signaller
-          apk add dbus-dev rust cargo
-          # CI
-          apk add rustfmt rust-clippy
-      - uses: https://code.forgejo.org/actions/checkout@v4
+          apk add eudev-dev rust cargo
+          # CI job
+          apk add rustfmt 
+      - name: Restoring cache
+        uses: https://code.forgejo.org/actions/cache/restore@v6
         with:
-          fetch-depth: 1
-      - name: Code analysis
-        run: cargo clippy
-      - name: Code styling
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Rustfmt
         run: cargo fmt --check
-      - name: Compile
-        run: cargo build
-      - name: Unit tests
+  static-analysis:
+    name: Static code analysis
+    needs: build
+    runs-on: codeberg-small
+    container:
+      image: docker.io/alpine:edge
+    steps:
+      - name: Dependencies
+        run: |
+          # CI environment 
+          apk add nodejs tar
+          # usb-signaller
+          apk add eudev-dev rust cargo
+          # CI job
+          apk add rust-clippy
+      - name: Restoring cache
+        uses: https://code.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Clippy
+        run: cargo clippy
+  test:
+    name: Tests
+    needs: build
+    runs-on: codeberg-tiny
+    container:
+      image: docker.io/alpine:edge
+    steps:
+      - name: Dependencies
+        run: |
+          # CI environment 
+          apk add nodejs tar
+          # usb-signaller
+          apk add eudev-dev rust cargo
+      - name: Restoring cache
+        uses: https://code.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Test
         run: cargo test
