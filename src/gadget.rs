@@ -17,7 +17,6 @@
  */
 use crate::sysfs::{sysfs_mkdir, sysfs_read, sysfs_rm, sysfs_symlink, sysfs_write};
 use crate::utils::dir_entries;
-use anyhow;
 use std::fs::DirEntry;
 use std::fs::read_dir;
 use std::path::PathBuf;

@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use anyhow;
 use std::fs::{File, create_dir_all, remove_dir, remove_file};
 use std::io::{Read, Write};
 use std::os::unix::fs::symlink;

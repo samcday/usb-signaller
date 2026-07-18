@@ -113,5 +113,7 @@ async fn main() -> Result<()> {
         .await;
 
     /* Keep DBus server running */
-    loop {}
+    std::future::pending::<()>().await;
+
+    return Ok(());
 }

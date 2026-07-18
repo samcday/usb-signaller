@@ -20,7 +20,6 @@ use crate::gadget::{ConfigFsGadget, discover_gadgets};
 use crate::sysfs::{sysfs_read, sysfs_write};
 use crate::udc::UDC;
 use crate::utils::dir_entries;
-use anyhow;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;

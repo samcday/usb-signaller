@@ -1,4 +1,3 @@
-use anyhow;
 use futures_lite::StreamExt;
 use tokio_udev::{AsyncMonitorSocket, EventType};
 use zbus::{Connection, object_server::SignalEmitter};

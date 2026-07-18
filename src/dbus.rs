@@ -111,7 +111,7 @@ impl UsbModedDBus {
         }
 
         /* UDC failed so this must be an error */
-        return Err(zbus::fdo::Error::Failed(format!("UDC failed")));
+        return Err(zbus::fdo::Error::Failed("UDC failed".to_string()));
     }
 
     #[zbus(name = "mode_request")]
@@ -134,16 +134,16 @@ impl UsbModedDBus {
                             return Ok(udcmode_to_string(mode).to_string());
                         } else {
                             eprintln!("URS Device has no UDC assigned");
-                            return Err(zbus::fdo::Error::Failed(format!(
-                                "URS Device has no UDC assigned"
-                            )));
+                            return Err(zbus::fdo::Error::Failed(
+                                "URS Device has no UDC assigned".to_string(),
+                            ));
                         }
                     }
                     URSRole::Unknown => {
                         eprintln!("Unknown USB role, cannot proceed");
-                        return Err(zbus::fdo::Error::Failed(format!(
-                            "Unknown USB role, cannot proceed"
-                        )));
+                        return Err(zbus::fdo::Error::Failed(
+                            "Unknown USB role, cannot proceed".to_string(),
+                        ));
                     }
                 }
             }
@@ -160,9 +160,9 @@ impl UsbModedDBus {
 
         /* Pre-flight checks enforces that the necessary hardware is present */
         eprintln!("⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
-        return Err(zbus::fdo::Error::Failed(format!(
-            "No UDC or URS available!"
-        )));
+        return Err(zbus::fdo::Error::Failed(
+            "No UDC or URS available!".to_string(),
+        ));
     }
 
     #[zbus(name = "get_modes")]
