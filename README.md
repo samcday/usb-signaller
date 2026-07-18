@@ -16,8 +16,21 @@ usb-signaller has a usb-moded compatible DBus interface, but is reimplemented in
 
 ## Build
 
+The following dependencies must be installed:
+
+- `eudev-dev` OR systemd's udev: USB event monitoring
+
 ```
 cargo build
+```
+
+## Formatting
+
+This codebase is formatted using `rustfmt` and `clippy`, you can run them as followed:
+
+```
+cargo fmt
+cargo clippy
 ```
 
 ## Test
