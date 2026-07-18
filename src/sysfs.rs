@@ -16,17 +16,14 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use anyhow;
 use std::fs::{File, create_dir_all, remove_dir, remove_file};
 use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use anyhow;
 
-pub fn sysfs_mount_functionfs(
-    function: &str,
-    path: &str,
-) -> anyhow::Result<()> {
+pub fn sysfs_mount_functionfs(function: &str, path: &str) -> anyhow::Result<()> {
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
         eprintln!("FunctionFS already mounted at: {path}, ignoring request");
@@ -70,7 +67,9 @@ pub fn sysfs_umount_functionfs(path: &str) -> anyhow::Result<()> {
     /* Remove mount directory */
     let result_rm = sysfs_rm(PathBuf::from(path));
     if result_rm.is_err() {
-        return Err(anyhow::anyhow!("Unable to remove FunctionFS mount directory: {path}"));
+        return Err(anyhow::anyhow!(
+            "Unable to remove FunctionFS mount directory: {path}"
+        ));
     }
 
     return Ok(());
@@ -80,7 +79,10 @@ pub fn sysfs_read<P: AsRef<Path>>(path: P) -> anyhow::Result<String> {
     let path = path.as_ref();
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Path does not exists: {}, cannot read.", path.display()));
+        return Err(anyhow::anyhow!(
+            "Path does not exists: {}, cannot read.",
+            path.display()
+        ));
     }
 
     let mut file = File::open(path)?;
@@ -98,10 +100,7 @@ pub fn sysfs_write<P: AsRef<Path>>(path: P, value: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(
-    from: P,
-    to: Q,
-) -> anyhow::Result<()> {
+pub fn sysfs_symlink<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> anyhow::Result<()> {
     let from = from.as_ref();
     let to = to.as_ref();
 
@@ -131,7 +130,7 @@ pub fn sysfs_mkdir<P: AsRef<Path>>(path: P) -> anyhow::Result<()> {
         return Err(anyhow::anyhow!(
             "Path already exists: {}, cannot create directory.",
             path.display()
-        ))
+        ));
     }
 
     create_dir_all(path)?;
@@ -143,7 +142,10 @@ pub fn sysfs_rm<P: AsRef<Path>>(path: P) -> anyhow::Result<()> {
     let path = path.as_ref();
 
     if !path.exists() {
-        return Err(anyhow::anyhow!("Path does not exists: {}, cannot remove.", path.display()));
+        return Err(anyhow::anyhow!(
+            "Path does not exists: {}, cannot remove.",
+            path.display()
+        ));
     }
 
     if path.is_symlink() {

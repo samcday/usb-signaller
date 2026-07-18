@@ -16,9 +16,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use anyhow;
 use std::path::PathBuf;
 use std::process::Command;
-use anyhow;
 
 fn service_run(service: &str, command: &str) -> anyhow::Result<()> {
     let result;
@@ -27,7 +27,9 @@ fn service_run(service: &str, command: &str) -> anyhow::Result<()> {
     if PathBuf::from("/usr/bin/systemctl").exists() {
         result = Command::new("systemctl").args([command, service]).output();
         if result.is_err() || !result?.status.success() {
-            return Err(anyhow::anyhow!("Failed to start systemd service: {service}"));
+            return Err(anyhow::anyhow!(
+                "Failed to start systemd service: {service}"
+            ));
         }
     /* OpenRC */
     } else if PathBuf::from("/sbin/rc-service").exists() {
@@ -36,7 +38,9 @@ fn service_run(service: &str, command: &str) -> anyhow::Result<()> {
             return Err(anyhow::anyhow!("Failed to start OpenRC service: {service}"));
         }
     } else {
-        return Err(anyhow::anyhow!("Unsupported init system, cannot start service"));
+        return Err(anyhow::anyhow!(
+            "Unsupported init system, cannot start service"
+        ));
     }
 
     return Ok(());

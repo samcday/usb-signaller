@@ -24,17 +24,17 @@ use anyhow::Result;
 use std::process;
 use tokio::task::LocalSet;
 
+mod dbus;
 mod gadget;
+mod monitor;
 mod service;
 mod sysfs;
 mod udc;
 mod urs;
 mod utils;
-mod monitor;
-mod dbus;
 
+use crate::dbus::{UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
-use crate::dbus::{create_usbmoded_connection, UsbModedDBus};
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
 
@@ -98,17 +98,19 @@ async fn main() -> Result<()> {
 
     /* Spawn udev monitor as background task */
     let local = LocalSet::new();
-    local.run_until(async move {
-        tokio::task::spawn_local(async move {
-            println!("ℹ️  Running udev monitor");
-            if let Err(error) = monitor_usb_events(connection.clone()).await {
-                eprintln!("Failed to monitor udev events: {error:?}");
-            }
-        });
+    local
+        .run_until(async move {
+            tokio::task::spawn_local(async move {
+                println!("ℹ️  Running udev monitor");
+                if let Err(error) = monitor_usb_events(connection.clone()).await {
+                    eprintln!("Failed to monitor udev events: {error:?}");
+                }
+            });
 
-        /* Keep udev monitor running */
-        std::future::pending::<()>().await;
-    }).await;
+            /* Keep udev monitor running */
+            std::future::pending::<()>().await;
+        })
+        .await;
 
     /* Keep DBus server running */
     loop {}

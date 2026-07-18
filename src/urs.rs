@@ -20,10 +20,10 @@ use crate::gadget::{ConfigFsGadget, discover_gadgets};
 use crate::sysfs::{sysfs_read, sysfs_write};
 use crate::udc::UDC;
 use crate::utils::dir_entries;
+use anyhow;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
-use anyhow;
 
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
 const USB_ROLE_PATH: &str = "usb_role";
@@ -144,7 +144,7 @@ impl URS {
         return Err(anyhow::anyhow!("No USB role switcher found!"));
     }
 
-//    pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
+    //    pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
     pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
         let mut udc: Option<UDC> = None;
 

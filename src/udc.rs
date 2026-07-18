@@ -21,8 +21,8 @@ use crate::gadget::discover_gadgets;
 use crate::service::{service_start, service_stop};
 use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs};
 use crate::utils::dir_entries;
-use std::path::PathBuf;
 use anyhow;
+use std::path::PathBuf;
 
 const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
 const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
