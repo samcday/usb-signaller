@@ -18,7 +18,6 @@ jobs:
       - name: Prefetching Rust crates
         run: cargo fetch
       - name: Caching Rust crates and repository
-        id: ci-cache
         uses: https://code.forgejo.org/actions/cache/save@v6
         with:
           path: |
@@ -54,7 +53,18 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Building project
-        run: cargo build --profile ci
+        run: cargo build --profile=ci
+      - name: Caching Rust build
+        uses: https://code.forgejo.org/actions/cache/save@v6
+        with:
+          path: |
+            ${{ env.FORGEJO_WORKSPACE }}
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
   formatting:
     name: Code formatting
     needs: build
@@ -111,7 +121,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Performing static code analysis
         run: cargo clippy
-  test:
+  tests:
     name: Tests
     needs: build
     runs-on: codeberg-tiny
@@ -136,4 +146,4 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Executing tests
-        run: cargo test --profile ci
+        run: cargo test --profile=ci
