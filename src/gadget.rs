@@ -166,7 +166,6 @@ impl ConfigFsGadget {
          * Block until UDC enters 'configured' mode before considered enabled,
          * allow escaping when cable is unplugged.
          */
-        Self::wait_for_state(udc_name, "configured")?;
         match Self::wait_for_state(udc_name, "configured") {
             Ok(()) => {
                 println!("Gadget enabled and operational");
