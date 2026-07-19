@@ -23,6 +23,7 @@
 use anyhow::Result;
 use std::process;
 use tokio::task::LocalSet;
+use zbus::{object_server::SignalEmitter};
 
 mod dbus;
 mod gadget;
@@ -32,11 +33,13 @@ mod sysfs;
 mod udc;
 mod urs;
 mod utils;
+mod configuration;
 
 use crate::dbus::{UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
+use crate::configuration::Configuration;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -95,6 +98,15 @@ async fn main() -> Result<()> {
     println!("ℹ️  Running DBus server");
     /* Create DBus server */
     let connection = create_usbmoded_connection().await?;
+
+    /* Apply default mode if needed */
+    if let Ok(default_mode) = Configuration::get_default_mode() {
+        println!("ℹ️  Applying default mode: {default_mode}");
+        let emitter = SignalEmitter::new(&connection.clone(), "/com/meego/usb_moded")?;
+        if let Err(error) = UsbModedDBus::set_mode(&UsbModedDBus, &default_mode, emitter).await {
+            eprintln!("Failed to set default mode: {error:?}");
+        };
+    }
 
     /* Spawn udev monitor as background task */
     let local = LocalSet::new();
