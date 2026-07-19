@@ -5,8 +5,8 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-zbus = { version = "5.0", default-features = false, features = ["tokio"] }
-tokio = { version = "1.0", features = ["full"] }
-anyhow = "1"
-tokio-udev = "0.10"
-futures-lite = "2"
+zbus = { version = "5.18.0", default-features = false, features = ["tokio"] }
+tokio = { version = "1.53.0", default-features = false, features = ["macros"] }
+futures-lite = { version = "2.6.1", default-features = false }
+anyhow = "1.0.104"
+tokio-udev = "0.10.0"
