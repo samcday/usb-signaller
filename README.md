@@ -12,7 +12,7 @@ usb-signaller has a usb-moded compatible DBus interface, but is reimplemented in
 - [x] Handle missing kernel drivers such as chargers, including false prompts.
 - [x] Should not depend on a specific node like usb-moded does (`/sys/class/power_supply/usb`)
 - [x] USB role switching support
-- [ ] Universal cable detection
+- [x] Universal cable detection through the `typec` subsystem
 
 ## Build
 
@@ -62,6 +62,7 @@ the following init systems are supported:
 
 The same DBus API as [usb-moded](https://github.com/sailfishos/usb-moded) is used in usb-signaller.
 The DBus API config file can be found [here](./com.meego.usb_moded.conf).
+Only a subset of the actual DBus API is implemented, enough to allow users to switch between modes.
 
 ## License
 
