@@ -54,7 +54,7 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Building project
-        run: cargo build
+        run: cargo build --profile ci
   formatting:
     name: Code formatting
     needs: build
@@ -81,7 +81,7 @@ jobs:
             ~/.cargo/git/db/
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Rustfmt
+      - name: Performing Rust code formatting
         run: cargo fmt --check
   static-analysis:
     name: Static code analysis
@@ -109,7 +109,7 @@ jobs:
             ~/.cargo/git/db/
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Clippy
+      - name: Performing static code analysis
         run: cargo clippy
   test:
     name: Tests
@@ -135,5 +135,5 @@ jobs:
             ~/.cargo/git/db/
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Test
-        run: cargo test
+      - name: Executing tests
+        run: cargo test --profile ci
