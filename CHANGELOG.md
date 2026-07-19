@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Cable detection through the `typec` subsystem via udev events.
+
+### Changed
+- CI is now performed in multiple jobs.
+- Rust crate features disabled which are not needed.
+- `zbus` is now used instead of `dbus-crossroads` for DBus.
+
 ## [0.3.1] - 2026-07-16
 
 ### Added
