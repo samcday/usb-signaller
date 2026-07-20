@@ -17,7 +17,8 @@ impl Configuration {
     fn read() -> Result<Self> {
         let files = SearchDirectories::modern_system()
             .with_project("usb-signaller")
-            .find_files(".toml")?;
+            .with_file_name("usb-signaller.toml")
+            .find_files(Some(".toml"))?;
 
         for (path, _file) in files {
             println!("Parsing configuration file: {}", path.display());
