@@ -60,6 +60,10 @@ impl UsbModedDBus {
 
                 /* Host role doesn't require any UDC configuration, return here */
                 if role == URSRole::Host {
+                    /* Trigger show dialog */
+                    if let Err(error) = emitter.mode_requested_show_dialog().await {
+                        eprintln!("❌ Failed to emit mode_requested_show_dialog signal: {error}");
+                    }
                     return Ok("host_mode".to_string());
                 }
             }
