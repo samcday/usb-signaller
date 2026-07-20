@@ -90,8 +90,8 @@ async fn main() -> Result<()> {
 
     /* Operating without URS or UDC is impossible, exit */
     if !has_hardware {
-        eprintln!("No USB Device Controller (UDC) or USB Role Switcher (URS) available.");
-        eprintln!("Verify if your device has the necessary hardware and kernel drivers available.");
+        eprintln!("❌ No USB Device Controller (UDC) or USB Role Switcher (URS) available.");
+        eprintln!("ℹ️  Verify if your device has the necessary hardware and kernel drivers available.");
         process::exit(1);
     }
 
@@ -104,7 +104,7 @@ async fn main() -> Result<()> {
         println!("ℹ️  Applying default mode: {default_mode}");
         let emitter = SignalEmitter::new(&connection.clone(), "/com/meego/usb_moded")?;
         if let Err(error) = UsbModedDBus::set_mode(&UsbModedDBus, &default_mode, emitter).await {
-            eprintln!("Failed to set default mode: {error:?}");
+            eprintln!("⚠️  Failed to set default mode: {error:?}");
         };
     }
 
@@ -115,7 +115,7 @@ async fn main() -> Result<()> {
             tokio::task::spawn_local(async move {
                 println!("ℹ️  Running udev monitor");
                 if let Err(error) = monitor_usb_events(connection.clone()).await {
-                    eprintln!("Failed to monitor udev events: {error:?}");
+                    eprintln!("⚠️  Failed to monitor udev events: {error:?}");
                 }
             });
 

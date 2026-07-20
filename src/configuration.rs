@@ -17,18 +17,24 @@ impl Configuration {
     fn read() -> Result<Self> {
         let files = SearchDirectories::modern_system()
             .with_project("usb-signaller")
-            .find_files("usb-signaller.toml")?;
+            .find_files(".toml")?;
 
         for (path, _file) in files {
             println!("Parsing configuration file: {}", path.display());
             return Ok(toml::from_str(fs::read_to_string(path)?.as_str())?);
         }
 
+        eprintln!("❌ No configuration file found");
         return Err(anyhow::anyhow!("No configuration file found"));
     }
 
     pub fn get_default_mode() -> Result<String> {
-        let config = Self::read()?;    
-        return Ok(config.main.default_mode);
+        match Self::read() {
+            Ok(config) => return Ok(config.main.default_mode),
+            Err(err) => {
+                eprintln!("⚠️  Unable to read default mode: {err:?}");
+                return Err(err);
+            }
+        }
     }
 }

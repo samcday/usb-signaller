@@ -25,7 +25,7 @@ use std::process::Command;
 pub fn sysfs_mount_functionfs(function: &str, path: &str) -> anyhow::Result<()> {
     /* Cannot mount if FunctionFS was already mounted before */
     if PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS already mounted at: {path}, ignoring request");
+        eprintln!("⚠️  FunctionFS already mounted at: {path}, ignoring request");
         return Ok(());
     }
 
@@ -53,7 +53,7 @@ pub fn sysfs_mount_functionfs(function: &str, path: &str) -> anyhow::Result<()> 
 pub fn sysfs_umount_functionfs(path: &str) -> anyhow::Result<()> {
     /* Cannot unmount if FunctionFS was not mounted before */
     if !PathBuf::from(path).join("ep0").exists() {
-        eprintln!("FunctionFS not mounted at: {path}, ignoring request");
+        eprintln!("⚠️  FunctionFS not mounted at: {path}, ignoring request");
         return Ok(());
     }
 

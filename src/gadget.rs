@@ -168,7 +168,7 @@ impl ConfigFsGadget {
          */
         match Self::wait_for_state(udc_name, "configured") {
             Ok(()) => {
-                println!("Gadget enabled and operational");
+                println!("UDC entered 'configured' state");
             }
             Err(_error) => {
                 println!(

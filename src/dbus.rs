@@ -34,7 +34,7 @@ impl UsbModedDBus {
 
         /* Netboot mode may never be interrupted */
         if mode == "netboot_mode" {
-            eprintln!("Netboot mode cannot be changed");
+            eprintln!("⚠️  Netboot mode cannot be changed");
             return Err(zbus::fdo::Error::Failed(
                 "Netboot mode cannot be changed".into(),
             ));
@@ -87,14 +87,14 @@ impl UsbModedDBus {
                             /* Trigger show dialog */
                             if let Err(error) = emitter.mode_requested_show_dialog().await {
                                 eprintln!(
-                                    "Failed to emit mode_requested_show_dialog signal: {error}"
+                                    "❌ Failed to emit mode_requested_show_dialog signal: {error}"
                                 );
                             }
 
                             return Ok(return_str.to_string());
                         }
                         Err(err) => {
-                            eprintln!("UDC reconfiguring failed: {err:?}");
+                            eprintln!("❌ UDC reconfiguring failed: {err:?}");
                             return Err(zbus::fdo::Error::Failed(format!(
                                 "UDC reconfiguring failed: {err:?}"
                             )));
@@ -102,7 +102,7 @@ impl UsbModedDBus {
                     };
                 }
                 Err(err) => {
-                    eprintln!("UDC loading failed: {err:?}");
+                    eprintln!("❌ UDC loading failed: {err:?}");
                     return Err(zbus::fdo::Error::Failed(format!(
                         "UDC loading failed: {err:?}"
                     )));
@@ -133,14 +133,14 @@ impl UsbModedDBus {
                             println!("URS Device UDC: {mode:?}");
                             return Ok(udcmode_to_string(mode).to_string());
                         } else {
-                            eprintln!("URS Device has no UDC assigned");
+                            eprintln!("❌ URS Device has no UDC assigned");
                             return Err(zbus::fdo::Error::Failed(
                                 "URS Device has no UDC assigned".to_string(),
                             ));
                         }
                     }
                     URSRole::Unknown => {
-                        eprintln!("Unknown USB role, cannot proceed");
+                        eprintln!("❌ Unknown USB role, cannot proceed");
                         return Err(zbus::fdo::Error::Failed(
                             "Unknown USB role, cannot proceed".to_string(),
                         ));
@@ -159,7 +159,7 @@ impl UsbModedDBus {
         }
 
         /* Pre-flight checks enforces that the necessary hardware is present */
-        eprintln!("⚠️  No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
+        eprintln!("❌ No USB Device Controler (UDC) or USB Role Switcher (URS) available!");
         return Err(zbus::fdo::Error::Failed(
             "No UDC or URS available!".to_string(),
         ));

@@ -21,7 +21,7 @@ pub async fn monitor_usb_events(connection: Connection) -> anyhow::Result<()> {
                 if let Err(e) =
                     UsbModedDBus::sig_usb_event_ind(&emitter, String::from("USB connected")).await
                 {
-                    eprintln!("Failed to emit USB event signal: {e}");
+                    eprintln!("❌ Failed to emit USB event signal: {e}");
                 }
             }
 
@@ -31,7 +31,7 @@ pub async fn monitor_usb_events(connection: Connection) -> anyhow::Result<()> {
                     UsbModedDBus::sig_usb_event_ind(&emitter, String::from("USB disconnected"))
                         .await
                 {
-                    eprintln!("Failed to emit USB event signal: {e}");
+                    eprintln!("❌ Failed to emit USB event signal: {e}");
                 }
             }
             _ => {}
