@@ -269,7 +269,10 @@ impl UDC {
                 match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
-                        eprintln!("❌ Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        eprintln!(
+                            "❌ Failed to enable gadget: {} ({:?})",
+                            new_gadget.name, error
+                        );
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
                         let new_udc = UDC::load(&udc.name)?;
@@ -295,7 +298,10 @@ impl UDC {
                 match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
-                        eprintln!("❌ Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        eprintln!(
+                            "❌ Failed to enable gadget: {} ({:?})",
+                            new_gadget.name, error
+                        );
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
                         let new_udc = UDC::load(&udc.name)?;
@@ -345,7 +351,10 @@ impl UDC {
                 match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
-                        eprintln!("❌ Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        eprintln!(
+                            "❌ Failed to enable gadget: {} ({:?})",
+                            new_gadget.name, error
+                        );
                         /* Stop userspace service */
                         let _ = service_stop("usb-moded-mtp-mode");
 

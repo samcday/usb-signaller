@@ -1,16 +1,16 @@
-use std::fs;
-use serde::Deserialize;
-use uapi_config::{SearchDirectories};
 use anyhow::Result;
+use serde::Deserialize;
+use std::fs;
+use uapi_config::SearchDirectories;
 
 #[derive(Debug, Deserialize)]
 pub struct Configuration {
-    main: MainConfiguration
+    main: MainConfiguration,
 }
 
 #[derive(Debug, Deserialize)]
 struct MainConfiguration {
-    default_mode: String
+    default_mode: String,
 }
 
 impl Configuration {

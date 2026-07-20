@@ -23,8 +23,9 @@
 use anyhow::Result;
 use std::process;
 use tokio::task::LocalSet;
-use zbus::{object_server::SignalEmitter};
+use zbus::object_server::SignalEmitter;
 
+mod configuration;
 mod dbus;
 mod gadget;
 mod monitor;
@@ -33,13 +34,12 @@ mod sysfs;
 mod udc;
 mod urs;
 mod utils;
-mod configuration;
 
+use crate::configuration::Configuration;
 use crate::dbus::{UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
-use crate::configuration::Configuration;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -91,7 +91,9 @@ async fn main() -> Result<()> {
     /* Operating without URS or UDC is impossible, exit */
     if !has_hardware {
         eprintln!("❌ No USB Device Controller (UDC) or USB Role Switcher (URS) available.");
-        eprintln!("ℹ️  Verify if your device has the necessary hardware and kernel drivers available.");
+        eprintln!(
+            "ℹ️  Verify if your device has the necessary hardware and kernel drivers available."
+        );
         process::exit(1);
     }
 
