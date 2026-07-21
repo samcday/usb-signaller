@@ -15,12 +15,12 @@ struct MainConfiguration {
 
 impl Configuration {
     fn read() -> Result<Self> {
-        let main_config_files = SearchDirectories::modern_system()
+        let main_config_files = SearchDirectories::classic_system()
             .with_project("usb-signaller")
             .with_file_name("usb-signaller.toml")
             .find_files(Some(".toml"))?;
         let files = main_config_files.chain(
-            SearchDirectories::modern_system()
+            SearchDirectories::classic_system()
                 .with_project("usb-signaller")
                 .find_files(".toml")?,
         );
