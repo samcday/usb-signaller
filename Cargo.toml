@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 zbus = { version = "5.18.0", default-features = false, features = ["tokio"] }
-tokio = { version = "1.53.0", default-features = false, features = ["macros"] }
+tokio = { version = "1.53.0", default-features = false, features = ["macros", "signal"] }
 futures-lite = { version = "2.6.1", default-features = false }
 anyhow = "1.0.104"
 tokio-udev = "0.10.0"

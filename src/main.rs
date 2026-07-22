@@ -23,9 +23,10 @@
 use anyhow::Result;
 use std::process;
 use tokio::task::LocalSet;
-use zbus::object_server::SignalEmitter;
+use tokio::signal;
+use zbus::{object_server::SignalEmitter};
+use std::{thread, time::Duration};
 
-mod configuration;
 mod dbus;
 mod gadget;
 mod monitor;
@@ -34,12 +35,13 @@ mod sysfs;
 mod udc;
 mod urs;
 mod utils;
+mod configuration;
 
-use crate::configuration::Configuration;
 use crate::dbus::{UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
+use crate::configuration::Configuration;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -91,9 +93,7 @@ async fn main() -> Result<()> {
     /* Operating without URS or UDC is impossible, exit */
     if !has_hardware {
         eprintln!("❌ No USB Device Controller (UDC) or USB Role Switcher (URS) available.");
-        eprintln!(
-            "ℹ️  Verify if your device has the necessary hardware and kernel drivers available."
-        );
+        eprintln!("ℹ️  Verify if your device has the necessary hardware and kernel drivers available.");
         process::exit(1);
     }
 
@@ -114,6 +114,7 @@ async fn main() -> Result<()> {
     let local = LocalSet::new();
     local
         .run_until(async move {
+            let shutdown_connection = &connection.clone();
             tokio::task::spawn_local(async move {
                 println!("ℹ️  Running udev monitor");
                 if let Err(error) = monitor_usb_events(connection.clone()).await {
@@ -121,13 +122,38 @@ async fn main() -> Result<()> {
                 }
             });
 
-            /* Keep udev monitor running */
-            std::future::pending::<()>().await;
+            /* Gracefull shutdown */
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{signal, SignalKind};
+
+                let mut sigterm =
+                    signal(SignalKind::terminate()).expect("install SIGTERM handler");
+
+                tokio::select! {
+                    _ = sigterm.recv() => println!("ℹ️  Received SIGTERM"),
+                    _ = signal::ctrl_c()  => println!("ℹ️  Received SIGINT (Ctrl+C)"),
+                }
+            }
+
+            /* Clean up */
+            println!("ℹ️  Cleaning up!");
+            let emitter = SignalEmitter::new(
+                &shutdown_connection.clone(),
+                "/com/meego/usb_moded",
+            ).unwrap();
+            if let Err(error) =
+                UsbModedDBus::set_mode(&UsbModedDBus, "charging_only", emitter).await
+            {
+                eprintln!("⚠️  Failed to clean up before shutdown: {error:?}");
+            };
+
+            /* Give DBus clients some time before going away */
+            thread::sleep(Duration::from_millis(3000));
+            println!("👋 Bye!");
+
         })
         .await;
-
-    /* Keep DBus server running */
-    std::future::pending::<()>().await;
 
     return Ok(());
 }
