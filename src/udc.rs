@@ -16,10 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use crate::configuration::Configuration;
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
 use crate::service::{service_start, service_stop};
-use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs};
+use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs, sysfs_write};
 use crate::utils::dir_entries;
 use std::path::PathBuf;
 
@@ -49,6 +50,8 @@ pub enum UDCMode {
     Netboot,
     MTP,
     Accessory,
+    MassStorage,
+    CdRom,
     Unknown,
 }
 
@@ -205,6 +208,21 @@ impl UDC {
                 }
 
                 return UDC::load(&udc.name);
+            }
+            /* Mass storage (disk) and CD-ROM share the same mass_storage
+             * gadget, like Developer and Tethering share the NCM gadget; they
+             * differ only in the LUN 'cdrom' flag written below. The backing
+             * image comes from the [mass_storage] config section, so bail out
+             * early here if it is not set. */
+            UDCMode::MassStorage | UDCMode::CdRom => {
+                Configuration::get_storage_path()?;
+                name = "usb-signaller-mass-storage";
+                vendor = "Linux Foundation";
+                product = "Mass Storage USB gadget";
+                id_vendor = 0x1D6B; /* Linux Foundation */
+                id_product = 0x0104; /* Multifunction Composite / storage */
+                default_function = "mass_storage.0";
+                configuration_description = "Mass storage mode";
             }
             UDCMode::Unknown => {
                 return Err(anyhow::anyhow!("Cannot set UDC to mode 'Unknown'"));
@@ -370,6 +388,51 @@ impl UDC {
                     }
                 };
             }
+            UDCMode::MassStorage | UDCMode::CdRom => {
+                /*
+                 * Configure the LUN backing file. cdrom/ro/removable must be
+                 * written before 'file', which activates the LUN. The image
+                 * comes from the config; CD-ROM mode differs from plain mass
+                 * storage only by the 'cdrom' flag.
+                 */
+                let image = Configuration::get_storage_path()?;
+                let cdrom = mode == UDCMode::CdRom;
+                let lun = PathBuf::from("/sys/kernel/config")
+                    .join("usb_gadget")
+                    .join(new_gadget.name.as_str())
+                    .join("functions")
+                    .join("mass_storage.0")
+                    .join("lun.0");
+
+                let configure = || -> anyhow::Result<()> {
+                    sysfs_write(lun.join("cdrom"), if cdrom { "1" } else { "0" })?;
+                    sysfs_write(lun.join("ro"), "1")?;
+                    sysfs_write(lun.join("removable"), "1")?;
+                    /* Setting the file last exposes the medium read-only */
+                    sysfs_write(lun.join("file"), image.as_str())?;
+                    Ok(())
+                };
+
+                if let Err(error) = configure() {
+                    eprintln!("Failed to configure mass storage LUN: {error:?}");
+                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
+                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    return UDC::load(&udc.name);
+                }
+
+                /* Enable gadget */
+                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                    Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
+                    Err(error) => {
+                        eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
+                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
+                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let new_udc = UDC::load(&udc.name)?;
+
+                        return Ok(new_udc);
+                    }
+                };
+            }
             _ => {
                 println!("No service needs to be started for mode {mode:?}");
             }
@@ -414,6 +477,28 @@ impl UDC {
                         .starts_with("ffs.accessory")
                     {
                         mode = UDCMode::Accessory;
+                    /* USB mass-storage gadget: disk vs CD-ROM is told apart by
+                     * the LUN 'cdrom' flag, not by any kept state. */
+                    } else if entry.configs[0].functions[0]
+                        .name
+                        .starts_with("mass_storage.")
+                    {
+                        let cdrom = sysfs_read(
+                            PathBuf::from("/sys/kernel/config")
+                                .join("usb_gadget")
+                                .join(&entry.name)
+                                .join("functions")
+                                .join(&entry.configs[0].functions[0].name)
+                                .join("lun.0")
+                                .join("cdrom"),
+                        )
+                        .map(|v| v.trim() == "1")
+                        .unwrap_or(false);
+                        mode = if cdrom {
+                            UDCMode::CdRom
+                        } else {
+                            UDCMode::MassStorage
+                        };
                     } else {
                         mode = UDCMode::Unknown;
                         eprintln!(

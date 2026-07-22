@@ -10,6 +10,8 @@ pub fn udcmode_to_string(mode: UDCMode) -> &'static str {
         UDCMode::Charging => "charging_only",
         UDCMode::MTP => "mtp_ffs_mode",
         UDCMode::Accessory => "aoa_ffs_mode",
+        UDCMode::MassStorage => "mass_storage_mode",
+        UDCMode::CdRom => "cdrom_mode",
         UDCMode::Netboot => "netboot_mode",
         UDCMode::Unknown => "unknown_mode",
     };
@@ -28,6 +30,8 @@ pub fn string_to_udcmode(mode: &str) -> UDCMode {
         "charging_only" => UDCMode::Charging,
         "mtp_ffs_mode" => UDCMode::MTP,
         "aoa_ffs_mode" => UDCMode::Accessory,
+        "mass_storage_mode" => UDCMode::MassStorage,
+        "cdrom_mode" => UDCMode::CdRom,
         "netboot_mode" => UDCMode::Netboot,
         "unknown_mode" => UDCMode::Unknown,
         _ => UDCMode::Unknown,

@@ -6,11 +6,18 @@ use uapi_config::SearchDirectories;
 #[derive(Debug, Deserialize, Default)]
 pub struct Configuration {
     main: Option<MainConfiguration>,
+    mass_storage: Option<MassStorageConfiguration>,
 }
 
 #[derive(Debug, Deserialize, Default)]
 struct MainConfiguration {
     default_mode: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct MassStorageConfiguration {
+    /* Backing image exposed by mass_storage_mode / cdrom_mode. */
+    storage_path: Option<String>,
 }
 
 impl Configuration {
@@ -27,6 +34,7 @@ impl Configuration {
 
         /* Accumulate merged state with mutable, initialized defaults */
         let mut merged_main = MainConfiguration::default();
+        let mut merged_mass_storage = MassStorageConfiguration::default();
         let mut found = false;
 
         for (path, _file) in files {
@@ -38,6 +46,9 @@ impl Configuration {
             if let Some(main_section) = parsed.main {
                 merged_main.default_mode = main_section.default_mode;
             }
+            if let Some(mass_storage_section) = parsed.mass_storage {
+                merged_mass_storage.storage_path = mass_storage_section.storage_path;
+            }
         }
 
         if !found {
@@ -47,6 +58,7 @@ impl Configuration {
 
         return Ok(Configuration {
             main: Some(merged_main),
+            mass_storage: Some(merged_mass_storage),
         });
     }
 
@@ -67,6 +79,33 @@ impl Configuration {
             },
             Err(err) => {
                 eprintln!("⚠️  Unable to read default mode: {err:?}");
+                Err(err)
+            }
+        }
+    }
+
+    /* Backing image for mass_storage_mode / cdrom_mode, from [mass_storage]. */
+    pub fn get_storage_path() -> Result<String> {
+        match Self::read() {
+            Ok(config) => match config.mass_storage {
+                Some(mass_storage) => match mass_storage.storage_path {
+                    Some(path) => return Ok(path),
+                    None => {
+                        eprintln!("⚠️  storage_path not present in config");
+                        Err(anyhow::anyhow!(
+                            "storage_path not present in configuration"
+                        ))
+                    }
+                },
+                None => {
+                    eprintln!("⚠️  [mass_storage] section missing from config");
+                    Err(anyhow::anyhow!(
+                        "[mass_storage] section missing from configuration"
+                    ))
+                }
+            },
+            Err(err) => {
+                eprintln!("⚠️  Unable to read storage path: {err:?}");
                 Err(err)
             }
         }
