@@ -1,5 +1,7 @@
 [Unit]
 Description=usb-signaller
+After=sys-kernel-config.mount modprobe@libcomposite.service
+Requires=sys-kernel-config.mount modprobe@libcomposite.service
 
 [Service]
 ExecStart=/usr/bin/usb-signaller
