@@ -14,7 +14,7 @@ set -e
 up() {
     # Bring interface and NetworkManager connection up
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
-        ifname "$IFACE" ipv4.method shared
+        ifname "$IFACE" ipv4.method shared save no
     nmcli connection up "$CONNECTION_NAME"
 }
 
