@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 
 description="USB Moded Tethering Mode"
-command="usb-moded-tethering-mode"
+command="usb-signaller-tethering-mode"
 command_args="up"
 
 depends() {
@@ -9,5 +9,5 @@ depends() {
 }
 
 stop() {
-    usb-moded-tethering-mode down
+    usb-signaller-tethering-mode down
 }

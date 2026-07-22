@@ -1,13 +1,13 @@
 [Unit]
-Description=USB Moded Developer Mode
+Description=USB Moded Tethering Mode
 Wants=network.target
 After=network.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=usb-moded-developer-mode up
-ExecStop=usb-moded-developer-mode down
+ExecStart=usb-signaller-tethering-mode up
+ExecStop=usb-signaller-tethering-mode down
 
 [Install]
 WantedBy=multi-user.target

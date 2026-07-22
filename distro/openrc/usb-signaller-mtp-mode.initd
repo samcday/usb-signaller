@@ -1,9 +1,9 @@
 #!/sbin/openrc-run
 
 description="USB Moded MTP Mode"
-command="usb-moded-mtp-mode"
+command="usb-signaller-mtp-mode"
 command_args="up"
 
 stop() {
-    usb-moded-mtp-mode down
+    usb-signaller-mtp-mode down
 }

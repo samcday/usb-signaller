@@ -18,9 +18,9 @@ up() {
 	fi
 
 	# Wait up to 10s for EP fds to appear
-	# usb-signaller and usb-moded need
-	# to wait for the FunctionFS daemon
-	# to prepare the gadget before activating it
+	# usb-signaller needs to wait for the
+	# FunctionFS daemon to prepare the gadget
+	# before activating it
 	timeout $TIMEOUT sh -c 'while [ $(ls /dev/mtp/ep* | wc -l) -le '1' ]; do sleep 1; done'
 }
 

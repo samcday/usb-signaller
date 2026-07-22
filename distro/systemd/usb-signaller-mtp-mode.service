@@ -4,8 +4,8 @@ Description=USB Moded MTP Mode
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=usb-moded-mtp-mode up
-ExecStop=usb-moded-mtp-mode down
+ExecStart=usb-signaller-mtp-mode up
+ExecStop=usb-signaller-mtp-mode down
 
 [Install]
 WantedBy=multi-user.target

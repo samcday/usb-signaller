@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI is now performed in multiple jobs.
 - Rust crate features disabled which are not needed.
 - `zbus` is now used instead of `dbus-crossroads` for DBus.
+- Distro scripts names are now using `usb-signaller-` instead of `usb-moded-`.
 
 ### Fixed
 - Enable gadget without host connected.

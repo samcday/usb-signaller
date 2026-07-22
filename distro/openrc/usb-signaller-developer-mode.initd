@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 
 description="USB Moded Developer Mode"
-command="usb-moded-developer-mode"
+command="usb-signaller-developer-mode"
 command_args="up"
 
 depends() {
@@ -9,5 +9,5 @@ depends() {
 }
 
 stop() {
-    usb-moded-developer-mode down
+    usb-signaller-developer-mode down
 }

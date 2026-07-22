@@ -187,14 +187,14 @@ impl UDC {
                      */
                     match udc.mode {
                         UDCMode::Developer => {
-                            let _ = service_stop("usb-moded-developer-mode");
+                            let _ = service_stop("usb-signaller-developer-mode");
                         }
                         UDCMode::Tethering => {
-                            let _ = service_stop("usb-moded-tethering-mode");
+                            let _ = service_stop("usb-signaller-tethering-mode");
                         }
                         UDCMode::MTP => {
                             /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                            let _ = service_stop("usb-moded-mtp-mode");
+                            let _ = service_stop("usb-signaller-mtp-mode");
                             let _ = sysfs_umount_functionfs("/dev/mtp");
                         }
                         _ => {
@@ -254,14 +254,14 @@ impl UDC {
              */
             match udc.mode {
                 UDCMode::Developer => {
-                    let _ = service_stop("usb-moded-developer-mode");
+                    let _ = service_stop("usb-signaller-developer-mode");
                 }
                 UDCMode::Tethering => {
-                    let _ = service_stop("usb-moded-tethering-mode");
+                    let _ = service_stop("usb-signaller-tethering-mode");
                 }
                 UDCMode::MTP => {
                     /* FunctionFS requires to stop the daemon first after which an umount may happen */
-                    let _ = service_stop("usb-moded-mtp-mode");
+                    let _ = service_stop("usb-signaller-mtp-mode");
                     let _ = sysfs_umount_functionfs("/dev/mtp");
                 }
                 _ => {
@@ -300,7 +300,7 @@ impl UDC {
                 };
 
                 /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-developer-mode") {
+                if let Ok(()) = service_start("usb-signaller-developer-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
@@ -329,7 +329,7 @@ impl UDC {
                 };
 
                 /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-tethering-mode") {
+                if let Ok(()) = service_start("usb-signaller-tethering-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
@@ -354,7 +354,7 @@ impl UDC {
                 }
 
                 /* Start userspace service */
-                if let Ok(()) = service_start("usb-moded-mtp-mode") {
+                if let Ok(()) = service_start("usb-signaller-mtp-mode") {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
@@ -374,7 +374,7 @@ impl UDC {
                             new_gadget.name, error
                         );
                         /* Stop userspace service */
-                        let _ = service_stop("usb-moded-mtp-mode");
+                        let _ = service_stop("usb-signaller-mtp-mode");
 
                         /* Unmount FunctionFS again */
                         let _ = sysfs_umount_functionfs("/dev/mtp");
