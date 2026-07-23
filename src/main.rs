@@ -22,7 +22,6 @@
 
 use anyhow::Result;
 use std::process;
-use std::{thread, time::Duration};
 use tokio::signal;
 use tokio::task::LocalSet;
 use zbus::object_server::SignalEmitter;
