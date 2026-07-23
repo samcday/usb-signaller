@@ -58,6 +58,32 @@ the following init systems are supported:
 - systemd
 - OpenRC
 
+## Configuration
+
+usb-signaller reads a TOML file to allow configuring several options, divided in sections.
+usb-signaller complies with [UAPI 6](https://uapi-group.org/specifications/specs/configuration_files_specification/)
+allowing distros to provide a sane default but also users to change that default.
+
+### Section main
+
+- **default_mode** (String): defines which USB mode must be applied on startup, for example: `developer_mode`.
+
+### Section mass\_storage
+
+- **storage\_path** (String): path to the image to serve, for example: `/data/myimage.iso`
+
+## USB modes
+
+The following USB modes are available:
+
+- `charging_only`: no USB gadget is active, only charging is possible.
+- `developer_mode`: USB NCM ethernet gadget is active, only local IP traffic is allowed such SSHing into a device.
+- `tethering_mode`: USB NCM ethernet gadget is active, internet access from the device is shared.
+- `mtp_mode`: FunctionFS gadget is active, MTP daemon allows to exchange data over [Media Transfer Protocol](https://en.wikipedia.org/wiki/Media_Transfer_Protocol).
+- `mass_storage_mode`: Mass Storage gadget is active, device acts as a storage device.
+- `cdrom_mode`: Mass Storage gadget is active, device acts as an inserted CD-ROM.
+- `accessory`: FunctionFS gadget is active, [Android Open Accessory](https://source.android.com/docs/core/interaction/accessories/protocol) ID vendor and product is advertised.
+
 ## DBus API
 
 The same DBus API as [usb-moded](https://github.com/sailfishos/usb-moded) is used in usb-signaller.
