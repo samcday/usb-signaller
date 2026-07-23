@@ -12,7 +12,7 @@ CONNECTION_NAME=${CONNECTION_NAME:-"Tethering Mode"}
 set -e
 
 up() {
-    # Bring interface and NetworkManager connection up
+    # Bring interface and NetworkManager connection up without saving connection
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
         ifname "$IFACE" ipv4.method shared save no
     nmcli connection up "$CONNECTION_NAME"
