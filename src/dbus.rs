@@ -18,9 +18,6 @@ pub async fn create_usbmoded_connection() -> Result<Connection> {
 
 #[interface(name = "com.meego.usb_moded")]
 impl UsbModedDBus {
-    #[zbus(signal, name = "mode_requested_show_dialog")]
-    pub async fn mode_requested_show_dialog(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
-
     #[zbus(signal, name = "sig_usb_event_ind")]
     pub async fn sig_usb_event_ind(emitter: &SignalEmitter<'_>, event: String) -> zbus::Result<()>;
 
@@ -61,8 +58,11 @@ impl UsbModedDBus {
                 /* Host role doesn't require any UDC configuration, return here */
                 if role == URSRole::Host {
                     /* Trigger show dialog */
-                    if let Err(error) = emitter.mode_requested_show_dialog().await {
-                        eprintln!("❌ Failed to emit mode_requested_show_dialog signal: {error}");
+                    if let Err(error) = emitter
+                        .sig_usb_event_ind(String::from("mode_requested_show_dialog"))
+                        .await
+                    {
+                        eprintln!("❌ Failed to emit signal to show dialog: {error}");
                     }
                     return Ok("host_mode".to_string());
                 }
@@ -89,10 +89,11 @@ impl UsbModedDBus {
                             let return_str = udcmode_to_string(target_mode);
 
                             /* Trigger show dialog */
-                            if let Err(error) = emitter.mode_requested_show_dialog().await {
-                                eprintln!(
-                                    "❌ Failed to emit mode_requested_show_dialog signal: {error}"
-                                );
+                            if let Err(error) = emitter
+                                .sig_usb_event_ind(String::from("mode_requested_show_dialog"))
+                                .await
+                            {
+                                eprintln!("❌ Failed to emit signal to show dialog: {error}");
                             }
 
                             return Ok(return_str.to_string());

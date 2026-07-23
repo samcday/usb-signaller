@@ -22,11 +22,12 @@
 
 use anyhow::Result;
 use std::process;
-use tokio::task::LocalSet;
-use tokio::signal;
-use zbus::{object_server::SignalEmitter};
 use std::{thread, time::Duration};
+use tokio::signal;
+use tokio::task::LocalSet;
+use zbus::object_server::SignalEmitter;
 
+mod configuration;
 mod dbus;
 mod gadget;
 mod monitor;
@@ -35,13 +36,12 @@ mod sysfs;
 mod udc;
 mod urs;
 mod utils;
-mod configuration;
 
+use crate::configuration::Configuration;
 use crate::dbus::{UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
-use crate::configuration::Configuration;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -93,7 +93,9 @@ async fn main() -> Result<()> {
     /* Operating without URS or UDC is impossible, exit */
     if !has_hardware {
         eprintln!("❌ No USB Device Controller (UDC) or USB Role Switcher (URS) available.");
-        eprintln!("ℹ️  Verify if your device has the necessary hardware and kernel drivers available.");
+        eprintln!(
+            "ℹ️  Verify if your device has the necessary hardware and kernel drivers available."
+        );
         process::exit(1);
     }
 
@@ -125,10 +127,9 @@ async fn main() -> Result<()> {
             /* Gracefull shutdown */
             #[cfg(unix)]
             {
-                use tokio::signal::unix::{signal, SignalKind};
+                use tokio::signal::unix::{SignalKind, signal};
 
-                let mut sigterm =
-                    signal(SignalKind::terminate()).expect("install SIGTERM handler");
+                let mut sigterm = signal(SignalKind::terminate()).expect("install SIGTERM handler");
 
                 tokio::select! {
                     _ = sigterm.recv() => println!("ℹ️  Received SIGTERM"),
@@ -138,10 +139,8 @@ async fn main() -> Result<()> {
 
             /* Clean up */
             println!("ℹ️  Cleaning up!");
-            let emitter = SignalEmitter::new(
-                &shutdown_connection.clone(),
-                "/com/meego/usb_moded",
-            ).unwrap();
+            let emitter =
+                SignalEmitter::new(&shutdown_connection.clone(), "/com/meego/usb_moded").unwrap();
             if let Err(error) =
                 UsbModedDBus::set_mode(&UsbModedDBus, "charging_only", emitter).await
             {
@@ -151,7 +150,6 @@ async fn main() -> Result<()> {
             /* Give DBus clients some time before going away */
             thread::sleep(Duration::from_millis(3000));
             println!("👋 Bye!");
-
         })
         .await;
 
