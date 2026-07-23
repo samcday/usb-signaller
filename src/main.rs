@@ -146,12 +146,9 @@ async fn main() -> Result<()> {
             {
                 eprintln!("⚠️  Failed to clean up before shutdown: {error:?}");
             };
-
-            /* Give DBus clients some time before going away */
-            thread::sleep(Duration::from_millis(3000));
-            println!("👋 Bye!");
         })
         .await;
 
+    println!("👋 Bye!");
     return Ok(());
 }
