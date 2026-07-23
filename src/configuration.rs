@@ -92,9 +92,7 @@ impl Configuration {
                     Some(path) => return Ok(path),
                     None => {
                         eprintln!("⚠️  storage_path not present in config");
-                        Err(anyhow::anyhow!(
-                            "storage_path not present in configuration"
-                        ))
+                        Err(anyhow::anyhow!("storage_path not present in configuration"))
                     }
                 },
                 None => {
