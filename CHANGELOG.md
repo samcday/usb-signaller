@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.4.0] - 2026-07-25
+
 ### Added
 - Cable detection through the `typec` subsystem via udev events.
 - Depend on libcomposite in systemd service.
@@ -76,3 +78,4 @@ Initial release.
 [0.2.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.1.0...0.2.0
 [0.3.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.2.0...0.3.0
 [0.3.1]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.3.0...0.3.1
+[0.4.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.3.1...0.4.0
