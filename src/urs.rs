@@ -143,7 +143,6 @@ impl URS {
         return Err(anyhow::anyhow!("No USB role switcher found!"));
     }
 
-    //    pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
     pub fn load(switcher_name: &str) -> anyhow::Result<Self> {
         let mut udc: Option<UDC> = None;
 
