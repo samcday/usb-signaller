@@ -4,8 +4,6 @@
 # Copyright (c) Dylan Van Assche (2026)
 TIMEOUT=10s
 
-set -e
-
 up() {
 	echo "Starting MTP responder"
 	if [ -d "/run/systemd" ]; then

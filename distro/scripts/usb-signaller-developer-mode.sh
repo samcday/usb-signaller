@@ -11,8 +11,6 @@ IP_ADDRESS_CLIENT=172.16.42.2
 CONNECTION_NAME=$(cat "$CONFIGFS"/usb-signaller-developer/configs/*/strings/0x409/configuration 2>/dev/null)
 CONNECTION_NAME=${CONNECTION_NAME:-"Developer Mode"}
 
-set -e
-
 _start_unudhcpd() {
     if [ -d "/run/systemd" ]; then
         systemctl start unudhcpd@"$1"

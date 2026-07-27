@@ -9,8 +9,6 @@ IFACE=${IFACE:-"usb0"}
 CONNECTION_NAME=$(cat "$CONFIGFS"/usb-signaller-tethering/configs/*/strings/0x409/configuration 2>/dev/null)
 CONNECTION_NAME=${CONNECTION_NAME:-"Tethering Mode"}
 
-set -e
-
 up() {
     # Bring interface and NetworkManager connection up without saving connection
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
