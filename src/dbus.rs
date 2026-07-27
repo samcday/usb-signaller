@@ -1,10 +1,12 @@
+use anyhow::Result;
+use std::string::String;
+use tokio::time::{Duration, sleep};
+use zbus::{Connection, connection, interface, object_server::SignalEmitter};
+
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::URSRole;
 use crate::urs::{URS, discover_urss};
 use crate::utils::{string_to_udcmode, udcmode_to_string};
-use anyhow::Result;
-use std::string::String;
-use zbus::{Connection, connection, interface, object_server::SignalEmitter};
 
 pub struct UsbModedDBus;
 
@@ -124,34 +126,44 @@ impl UsbModedDBus {
         println!("ℹ️  DBus: mode_request()");
         /* Search for USB Role Switcher */
         for name in &discover_urss() {
-            if let Ok(urs) = URS::load(name) {
-                let role = urs.role;
-                println!("Loaded URS: {} ({:?})", urs.name, role);
+            /* When the cable is plugged in, reading the URS immediately may give 'device'
+             * as role. A few ms later, it may have switched to 'host', causing no UDC
+             * to be present anymore. Retry in that case until role is stable
+             */
+            for _n in 1..10 {
+                if let Ok(urs) = URS::load(name) {
+                    let role = urs.role;
+                    println!("Loaded URS: {} ({:?})", urs.name, role);
 
-                match role {
-                    /* Host role has no additional modes */
-                    URSRole::Host => return Ok("host_mode".to_string()),
-                    /* Load UDC associated with URS in device role */
-                    URSRole::Device => {
-                        if let Some(udc) = urs.udc {
-                            let mode = udc.mode;
-                            println!("URS Device UDC: {mode:?}");
-                            return Ok(udcmode_to_string(mode).to_string());
-                        } else {
-                            eprintln!("❌ URS Device has no UDC assigned");
+                    match role {
+                        /* Host role has no additional modes */
+                        URSRole::Host => return Ok("host_mode".to_string()),
+                        /* Load UDC associated with URS in device role */
+                        URSRole::Device => {
+                            if let Some(udc) = urs.udc {
+                                let mode = udc.mode;
+                                println!("URS (role Device) UDC: {mode:?}");
+                                return Ok(udcmode_to_string(mode).to_string());
+                            } else {
+                                eprintln!(
+                                    "⚠️  URS (role Device) has no UDC assigned yet, rereading role..."
+                                );
+                                sleep(Duration::from_millis(1000)).await;
+                                continue;
+                            }
+                        }
+                        URSRole::Unknown => {
+                            eprintln!("❌ Unknown USB role, cannot proceed");
                             return Err(zbus::fdo::Error::Failed(
-                                "URS Device has no UDC assigned".to_string(),
+                                "Unknown USB role, cannot proceed".to_string(),
                             ));
                         }
                     }
-                    URSRole::Unknown => {
-                        eprintln!("❌ Unknown USB role, cannot proceed");
-                        return Err(zbus::fdo::Error::Failed(
-                            "Unknown USB role, cannot proceed".to_string(),
-                        ));
-                    }
                 }
             }
+            return Err(zbus::fdo::Error::Failed(
+                "URS Device has no UDC assigned".to_string(),
+            ));
         }
 
         /* No USB Role Switcher available, fallback to UDC only */
