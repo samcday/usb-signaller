@@ -10,10 +10,16 @@ CONNECTION_NAME=$(cat "$CONFIGFS"/usb-signaller-tethering/configs/*/strings/0x40
 CONNECTION_NAME=${CONNECTION_NAME:-"Tethering Mode"}
 
 up() {
+    # Clean up possible left-over
+    nmcli connection delete "$CONNECTION_NAME"
+
     # Bring interface and NetworkManager connection up without saving connection
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
         ifname "$IFACE" ipv4.method shared save no
     nmcli connection up "$CONNECTION_NAME"
+ 
+    # NetworkManager does not always turn IP forwarding ON, set it manually to be sure
+    echo 1 > /proc/sys/net/ipv4/ip_forward
 }
 
 down() {

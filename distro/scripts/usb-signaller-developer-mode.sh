@@ -32,6 +32,9 @@ _stop_unudhcpd() {
 }
 
 up() {
+    # Clean up possible left-over
+    nmcli connection delete "$CONNECTION_NAME"
+
     # Bring interface and NetworkManager connection up without saving connection
     nmcli connection add con-name "$CONNECTION_NAME" type ethernet \
         ifname "$IFACE" ipv4.method manual ipv4.addresses "$IP_ADDRESS_SERVER"/16 \
