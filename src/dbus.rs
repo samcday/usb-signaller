@@ -126,6 +126,7 @@ impl UsbModedDBus {
         println!("ℹ️  DBus: mode_request()");
         /* Search for USB Role Switcher */
         for name in &discover_urss() {
+            let mut skipped: bool = false;
             /* When the cable is plugged in, reading the URS immediately may give 'device'
              * as role. A few ms later, it may have switched to 'host', causing no UDC
              * to be present anymore. Retry in that case until role is stable
@@ -159,8 +160,15 @@ impl UsbModedDBus {
                             ));
                         }
                     }
+                } else {
+                    skipped = true;
                 }
             }
+
+            if skipped {
+                continue;
+            }
+
             return Err(zbus::fdo::Error::Failed(
                 "URS Device has no UDC assigned".to_string(),
             ));
@@ -168,7 +176,7 @@ impl UsbModedDBus {
 
         /* No USB Role Switcher available, fallback to UDC only */
         for name in &discover_udcs() {
-            println!("Fallback to UDC-only mode, UDC: {name}");
+            println!("⚠️  Fallback to UDC-only mode, UDC: {name}");
             if let Ok(udc) = UDC::load(name) {
                 let mode = udc.mode;
                 return Ok(udcmode_to_string(mode).to_string());

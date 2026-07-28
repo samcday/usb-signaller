@@ -51,14 +51,15 @@ async fn main() -> Result<()> {
     /* USB Role Switcher hardware detection */
     println!("🔍 Discovering URSs");
     for name in &discover_urss() {
-        let urs = URS::load(name)?;
-        println!(" - Name: {}", urs.name);
-        println!("   Role: {:?}", urs.role);
-        if let Some(udc) = urs.udc {
-            println!("\t  UDC: {}", udc.name);
-        }
+        if let Ok(urs) = URS::load(name) {
+            println!(" - Name: {}", urs.name);
+            println!("   Role: {:?}", urs.role);
+            if let Some(udc) = urs.udc {
+                println!("\t  UDC: {}", udc.name);
+            }
 
-        has_hardware = true;
+            has_hardware = true;
+        }
     }
 
     /* USB Device Controller hardware detection */
