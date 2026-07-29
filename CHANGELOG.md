@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.4.2] - 2026-07-30
+
 ### Fixed
 - Init system detection in distro scripts for developer and mtp modes.
 
@@ -90,3 +92,4 @@ Initial release.
 [0.3.1]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.3.0...0.3.1
 [0.4.0]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.3.1...0.4.0
 [0.4.1]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.4.0...0.4.1
+[0.4.2]: https://codeberg.org/DylanVanAssche/usb-signaller/compare/0.4.1...0.4.2
