@@ -12,9 +12,9 @@ CONNECTION_NAME=$(cat "$CONFIGFS"/usb-signaller-developer/configs/*/strings/0x40
 CONNECTION_NAME=${CONNECTION_NAME:-"Developer Mode"}
 
 _start_unudhcpd() {
-    if [ -d "/run/systemd" ]; then
+    if [ -x "/usr/bin/systemctl" ]; then
         systemctl start unudhcpd@"$1"
-    elif [ -d "/etc/rc.conf" ]; then
+    elif [ -f "/etc/rc.conf" ]; then
         rc-service unudhcpd."$1" start
     else
         echo "Cannot start unudhpcd!"
@@ -22,9 +22,9 @@ _start_unudhcpd() {
 }
 
 _stop_unudhcpd() {
-    if [ -d "/run/systemd" ]; then
+    if [ -x "/usr/bin/systemctl" ]; then
         systemctl stop unudhcpd@"$1"
-    elif [ -d "/etc/rc.conf" ]; then
+    elif [ -f "/etc/rc.conf" ]; then
         rc-service unudhcpd."$1" stop
     else
         echo "Cannot stop unudhpcd!"

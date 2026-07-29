@@ -6,7 +6,7 @@ TIMEOUT=10s
 
 up() {
 	echo "Starting MTP responder"
-	if [ -d "/run/systemd" ]; then
+	if [ -x "/usr/bin/systemctl" ]; then
 		systemctl start umtprd
 	elif [ -f "/etc/rc.conf" ]; then
 		rc-service umtprd start
@@ -24,7 +24,14 @@ up() {
 
 down() {
 	echo "Stopping MTP responder"
-	systemctl stop umtprd
+	if [ -x "/usr/bin/systemctl" ]; then
+		systemctl stop umtprd
+	elif [ -f "/etc/rc.conf" ]; then
+		rc-service umtprd stop
+	else
+		echo "Unsupported init system"
+		exit 1
+	fi
 }
 
 case $1 in
