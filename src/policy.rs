@@ -91,8 +91,9 @@ pub fn check_replaceable(config: &Configuration, udc: &str, gadget: &str) -> any
 /*
  * Host role removes the UDC, which unbinds every gadget on it. Refuse it,
  * before any role is written, while a declared gadget with pinned functions
- * is bound, or while the configuration is broken and a gadget usb-signaller
- * does not own is bound. 'bound' lists (UDC, gadget) pairs.
+ * is bound, while a foreign gadget is bound under foreign_gadgets =
+ * "preserve", or while the configuration is broken and a gadget
+ * usb-signaller does not own is bound. 'bound' lists (UDC, gadget) pairs.
  */
 pub fn check_host_mode(config: &Configuration, bound: &[(String, String)]) -> anyhow::Result<()> {
     for (udc, gadget) in bound {
@@ -107,6 +108,13 @@ pub fn check_host_mode(config: &Configuration, bound: &[(String, String)]) -> an
             _ if config.is_broken() => {
                 return Err(anyhow::anyhow!(
                     "host_mode refused: the configuration is broken and gadget {gadget}, which usb-signaller does not own, is bound to UDC {udc}"
+                ));
+            }
+            GadgetClass::Foreign {
+                policy: ForeignGadgets::Preserve,
+            } => {
+                return Err(anyhow::anyhow!(
+                    "host_mode refused: foreign gadget {gadget} on UDC {udc} is preserved"
                 ));
             }
             _ => {}
@@ -214,10 +222,26 @@ mod tests {
         assert!(check_host_mode(&config, &bound("udc0", "usb-signaller-developer")).is_ok());
     }
 
+    /*
+     * Host role cleanup never removes gadgets usb-signaller does not own,
+     * but removing the UDC unbinds them: a preserved gadget may serve the
+     * root filesystem.
+     */
     #[test]
-    fn host_mode_is_allowed_for_preserved_foreign_gadgets() {
-        /* Host role cleanup never removes gadgets usb-signaller does not own */
+    fn host_mode_is_refused_for_preserved_foreign_gadgets() {
         let config = config("[main]\nforeign_gadgets = \"preserve\"\n");
+        let error = check_host_mode(&config, &bound("udc0", "g1")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "host_mode refused: foreign gadget g1 on UDC udc0 is preserved"
+        );
+        assert!(check_host_mode(&config, &bound("udc0", "usb-signaller-developer")).is_ok());
+        assert!(check_host_mode(&config, &[]).is_ok());
+    }
+
+    #[test]
+    fn host_mode_is_allowed_for_replaced_foreign_gadgets() {
+        let config = config("[main]\nforeign_gadgets = \"replace\"\n");
         assert!(check_host_mode(&config, &bound("udc0", "g1")).is_ok());
     }
 }

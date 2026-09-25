@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[gadget.<dir>]` sections declare gadgets created by someone else, for example an initramfs.
   usb-signaller never disables, removes or replaces a declared gadget, and refuses `host_mode`
   while a declared gadget with `pinned_functions` is bound.
-- `[main] foreign_gadgets = "preserve"` leaves every gadget usb-signaller did not create alone.
-  The default, `"replace"`, keeps the previous behaviour.
+- `[main] foreign_gadgets = "preserve"` leaves every gadget usb-signaller did not create alone,
+  and refuses `host_mode` while such a gadget is bound. The default, `"replace"`, keeps the
+  previous behaviour.
 - `[gadget.<dir>] adopt = true` adopts a declared gadget: usb-signaller switches between
   `charging_only`, `developer_mode` and `tethering_mode` by linking its own functions next to
   the pinned ones, in place, without ever unlinking a pin. Adopting touches nothing; a switch

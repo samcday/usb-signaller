@@ -102,8 +102,9 @@ that set each key and exits without touching D-Bus or USB. It exits with status
   usb-signaller did not create (its directory does not start with
   `usb-signaller-`) and that is not declared in a `[gadget.<dir>]` section:
   - `replace` (default): disable and remove it when switching modes, as before.
-  - `preserve`: never touch it. Mode switches fail while it holds the UDC and
-    it is left alone on shutdown.
+  - `preserve`: never touch it. Mode switches fail while it holds the UDC,
+    `host_mode` is refused (host role would unbind it) and not offered by
+    `get_modes`, and it is left alone on shutdown.
 
 ### Section gadget.\<dir\>
 
