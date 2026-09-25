@@ -90,17 +90,36 @@ pub fn mode_service(mode: &UDCMode) -> Option<&'static str> {
 
 /*
  * Mode of an adopted gadget from the functions linked next to its pins.
- * Developer and tethering link the same function: 'tethering' says which,
- * from the state file written by the last switch.
+ * The links alone cannot tell every mode apart: developer and tethering
+ * link the same function, and a pinned mode function, for example
+ * ncm.usb0, stays linked in charging_only too. 'recorded' is the mode the
+ * state file of the last switch records for this gadget and configuration:
+ * it is the mode when the links match its composition. Otherwise the links
+ * decide.
  */
-pub fn classify(functions: &BTreeSet<&str>, tethering: bool, cdrom: bool) -> UDCMode {
+pub fn classify(
+    functions: &BTreeSet<&str>,
+    pins: &BTreeSet<String>,
+    recorded: Option<&UDCMode>,
+    cdrom: bool,
+) -> UDCMode {
+    if let Some(mode) = recorded
+        && let Some(wanted) = mode_functions(mode)
+    {
+        let expected: BTreeSet<&str> = wanted
+            .iter()
+            .copied()
+            .filter(|f| !pins.contains(*f))
+            .collect();
+        if *functions == expected {
+            return mode.clone();
+        }
+    }
+
     let only = |function: &str| functions.len() == 1 && functions.contains(function);
     if functions.is_empty() {
         return UDCMode::Charging;
     } else if only(NCM_FUNCTION) {
-        if tethering {
-            return UDCMode::Tethering;
-        }
         return UDCMode::Developer;
     } else if only(MTP_FUNCTION) {
         return UDCMode::MTP;
@@ -518,7 +537,7 @@ mod tests {
                         .copied()
                         .filter(|f| !pin_set.contains(*f))
                         .collect();
-                    let mode = classify(&current, false, false);
+                    let mode = classify(&current, &pin_set, None, false);
                     let snap = snapshot(&pins, &links, &extra, mode.clone());
                     for target in TARGETS.iter() {
                         check(&snap, &pin_set, target, &links);
@@ -725,31 +744,84 @@ mod tests {
 
     #[test]
     fn classification() {
+        let pins = set(&["ffs.smoo"]);
         let set = |items: &[&'static str]| -> BTreeSet<&'static str> {
             return items.iter().copied().collect();
         };
-        assert_eq!(classify(&set(&[]), true, true), UDCMode::Charging);
+        let tethering = Some(&UDCMode::Tethering);
         assert_eq!(
-            classify(&set(&[NCM_FUNCTION]), false, false),
+            classify(&set(&[]), &pins, tethering, true),
+            UDCMode::Charging
+        );
+        assert_eq!(
+            classify(&set(&[NCM_FUNCTION]), &pins, None, false),
             UDCMode::Developer
         );
         assert_eq!(
-            classify(&set(&[NCM_FUNCTION]), true, false),
+            classify(&set(&[NCM_FUNCTION]), &pins, tethering, false),
             UDCMode::Tethering
         );
-        assert_eq!(classify(&set(&[MTP_FUNCTION]), false, false), UDCMode::MTP);
         assert_eq!(
-            classify(&set(&[MASS_STORAGE_FUNCTION]), false, true),
+            classify(&set(&[MTP_FUNCTION]), &pins, None, false),
+            UDCMode::MTP
+        );
+        assert_eq!(
+            classify(&set(&[MASS_STORAGE_FUNCTION]), &pins, None, true),
             UDCMode::CdRom
         );
         assert_eq!(
-            classify(&set(&[MASS_STORAGE_FUNCTION]), false, false),
+            classify(&set(&[MASS_STORAGE_FUNCTION]), &pins, None, false),
             UDCMode::MassStorage
         );
         assert_eq!(
-            classify(&set(&[NCM_FUNCTION, MTP_FUNCTION]), false, false),
+            classify(&set(&[NCM_FUNCTION, MTP_FUNCTION]), &pins, None, false),
             UDCMode::Unknown
         );
-        assert_eq!(classify(&set(&["acm.GS0"]), false, false), UDCMode::Unknown);
+        assert_eq!(
+            classify(&set(&["acm.GS0"]), &pins, None, false),
+            UDCMode::Unknown
+        );
+    }
+
+    /* With ncm.usb0 pinned, charging, developer and tethering all link nothing else */
+    #[test]
+    fn a_pinned_mode_function_is_classified_by_the_recorded_mode() {
+        let none: BTreeSet<&str> = BTreeSet::new();
+        let pins = set(&["ffs.smoo", NCM_FUNCTION]);
+        for mode in [UDCMode::Charging, UDCMode::Developer, UDCMode::Tethering] {
+            assert_eq!(classify(&none, &pins, Some(&mode), false), mode);
+        }
+        /* Nothing recorded: the links decide */
+        assert_eq!(classify(&none, &pins, None, false), UDCMode::Charging);
+        /* Modes an adopted gadget does not support are never taken from the state file */
+        assert_eq!(
+            classify(&none, &pins, Some(&UDCMode::MTP), false),
+            UDCMode::Charging
+        );
+    }
+
+    /* A recorded mode that the links contradict is ignored */
+    #[test]
+    fn a_recorded_mode_the_links_contradict_is_ignored() {
+        let pins = set(&["ffs.smoo"]);
+        let none: BTreeSet<&str> = BTreeSet::new();
+        let ncm: BTreeSet<&str> = [NCM_FUNCTION].into_iter().collect();
+        let mtp: BTreeSet<&str> = [MTP_FUNCTION].into_iter().collect();
+        assert_eq!(
+            classify(&none, &pins, Some(&UDCMode::Developer), false),
+            UDCMode::Charging
+        );
+        assert_eq!(
+            classify(&none, &pins, Some(&UDCMode::Tethering), false),
+            UDCMode::Charging
+        );
+        assert_eq!(
+            classify(&ncm, &pins, Some(&UDCMode::Charging), false),
+            UDCMode::Developer
+        );
+        assert_eq!(
+            classify(&mtp, &pins, Some(&UDCMode::Developer), false),
+            UDCMode::MTP
+        );
     }
 }
