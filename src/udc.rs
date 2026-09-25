@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use crate::configuration::Configuration;
+use crate::configuration::{Configuration, is_owned_gadget};
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
 use crate::policy::check_replaceable;
@@ -531,10 +531,17 @@ impl UDC {
             .first()
             .and_then(|config| config.functions.first())
         else {
-            eprintln!(
-                "❌ Cannot determine mode for gadget {}: no linked function",
-                gadget.name
-            );
+            if is_owned_gadget(&gadget.name) {
+                eprintln!(
+                    "❌ Cannot determine mode for gadget {}: no linked function",
+                    gadget.name
+                );
+            } else {
+                println!(
+                    "ℹ️  Mode of gadget {} unknown: no linked function",
+                    gadget.name
+                );
+            }
             return Ok(UDCMode::Unknown);
         };
 
@@ -573,10 +580,22 @@ impl UDC {
             return Ok(UDCMode::MassStorage);
         }
 
-        eprintln!(
-            "❌ Cannot determine mode for gadget function {}",
-            function.name
-        );
+        /*
+         * An error only for usb-signaller's own gadgets. A gadget someone
+         * else built, for example in an initramfs, may link any function
+         * first; adoption reads a declared gadget's mode from all its links.
+         */
+        if is_owned_gadget(&gadget.name) {
+            eprintln!(
+                "❌ Cannot determine mode for gadget function {}",
+                function.name
+            );
+        } else {
+            println!(
+                "ℹ️  Mode of gadget {} unknown: it is not usb-signaller's own and links {} first",
+                gadget.name, function.name
+            );
+        }
         return Ok(UDCMode::Unknown);
     }
 
