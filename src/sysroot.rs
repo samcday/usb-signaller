@@ -22,6 +22,8 @@ const USB_GADGET_PATH: &str = "usb_gadget";
 const CLASS_PATH: &str = "class";
 const DEVICE_TREE_PATH: &str = "device-tree";
 const PROC_SYS_PATH: &str = "sys";
+const RUNTIME_PATH: &str = "usb-signaller";
+const STATE_ENV_NODE: &str = "state.env";
 
 /*
  * Where the kernel interfaces usb-signaller uses are mounted. Tests point
@@ -35,6 +37,8 @@ pub struct SysRoot {
     pub sysfs: PathBuf,
     /* procfs, normally /proc */
     pub proc: PathBuf,
+    /* Runtime directory root, normally /run */
+    pub run: PathBuf,
 }
 
 impl Default for SysRoot {
@@ -43,6 +47,7 @@ impl Default for SysRoot {
             configfs: PathBuf::from("/sys/kernel/config"),
             sysfs: PathBuf::from("/sys"),
             proc: PathBuf::from("/proc"),
+            run: PathBuf::from("/run"),
         };
     }
 }
@@ -55,6 +60,7 @@ impl SysRoot {
             configfs: root.join("sys/kernel/config"),
             sysfs: root.join("sys"),
             proc: root.join("proc"),
+            run: root.join("run"),
         };
     }
 
@@ -81,6 +87,15 @@ impl SysRoot {
     /* <proc>/sys */
     pub fn proc_sys(&self) -> PathBuf {
         return self.proc.join(PROC_SYS_PATH);
+    }
+
+    /*
+     * <run>/usb-signaller/state.env: which gadget, configuration and mode
+     * the mode scripts act on. Created by the daemon itself, never through
+     * a unit's RuntimeDirectory=, which systemd removes on stop.
+     */
+    pub fn state_env(&self) -> PathBuf {
+        return self.run.join(RUNTIME_PATH).join(STATE_ENV_NODE);
     }
 }
 
@@ -205,6 +220,10 @@ mod tests {
         assert_eq!(sys.class("udc"), PathBuf::from("/sys/class/udc"));
         assert_eq!(sys.device_tree(), PathBuf::from("/proc/device-tree"));
         assert_eq!(sys.proc_sys(), PathBuf::from("/proc/sys"));
+        assert_eq!(
+            sys.state_env(),
+            PathBuf::from("/run/usb-signaller/state.env")
+        );
     }
 
     #[test]

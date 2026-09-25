@@ -27,6 +27,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::LocalSet;
 use zbus::object_server::SignalEmitter;
 
+mod adopt;
 mod configfs;
 mod configuration;
 mod dbus;
@@ -42,6 +43,8 @@ mod urs;
 mod utils;
 mod window;
 
+use crate::adopt::plan_report;
+use crate::configfs::SysConfigFs;
 use crate::configuration::Configuration;
 use crate::dbus::{Daemon, UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
@@ -49,14 +52,37 @@ use crate::sysroot::SysRoot;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
 
-const USAGE: &str = "Usage: usb-signaller [--print-config]";
+const USAGE: &str = "Usage: usb-signaller [--print-config | --plan <mode>]";
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/*
+ * A small, fixed runtime: while a gadget is adopted, all memory stays
+ * locked, including every worker thread's stack.
+ */
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
+        .thread_stack_size(1024 * 1024)
+        .enable_all()
+        .build()?;
+    return runtime.block_on(run());
+}
+
+async fn run() -> Result<()> {
     let mut print_config = false;
-    for argument in std::env::args().skip(1) {
+    let mut plan_mode: Option<String> = None;
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--print-config" => print_config = true,
+            "--plan" => {
+                let Some(mode) = arguments.next() else {
+                    eprintln!("❌ --plan needs a mode");
+                    eprintln!("{USAGE}");
+                    process::exit(2);
+                };
+                plan_mode = Some(mode);
+            }
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -79,11 +105,24 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    /* Print what set_mode would do, from live configfs, without writing anything */
+    if let Some(mode) = plan_mode {
+        let config = Configuration::load_quietly();
+        let sys = SysRoot::default();
+        let (report, ok) = plan_report(&config, &SysConfigFs::new(sys.clone()), &sys, &mode);
+        print!("{report}");
+        if !ok {
+            process::exit(1);
+        }
+        return Ok(());
+    }
+
     /*
-     * Handle SIGTERM and SIGINT from here on, before the default mode is
-     * applied. Until the select! below, a signal is only queued: a stop or
-     * restart during startup waits for the startup mode switch, instead of
-     * killing the process in the middle of it.
+     * Handle SIGTERM and SIGINT from here on, before anything is adopted
+     * or the default mode is applied. Until the select! below, a signal is
+     * only queued: a stop or restart during startup waits for the startup
+     * transaction, instead of killing the process between an unbind and
+     * the rebind that follows it.
      */
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
@@ -152,9 +191,15 @@ async fn main() -> Result<()> {
         process::exit(1);
     }
 
+    /* Spawns the window thread, before any memory is locked */
+    let daemon = Daemon::new(config.clone(), sys)?;
+
+    /* Adopt declared gadgets before the default mode is applied; no bus operation */
+    println!("🔍 Looking for gadgets to adopt");
+    daemon.core.lock().await.refresh_adoption();
+
     println!("ℹ️  Running DBus server");
     /* Create DBus server */
-    let daemon = Daemon::new(config.clone(), sys);
     let connection = create_usbmoded_connection(daemon.clone()).await?;
     /* Startup and shutdown go through the same instance, and lock, as D-Bus calls */
     let dbus = UsbModedDBus::new(daemon);

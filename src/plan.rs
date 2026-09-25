@@ -28,9 +28,6 @@
  * know is linked.
  */
 
-/* The adopted-gadget transaction that uses this is not part of this change yet */
-#![allow(dead_code)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 

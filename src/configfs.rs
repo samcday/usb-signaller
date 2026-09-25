@@ -27,15 +27,13 @@
  * refused while bound").
  */
 
-/* The adopted-gadget transaction that uses this is not part of this change yet */
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::unix::fs::{FileExt, symlink};
 use std::path::PathBuf;
 
 use crate::sysroot::SysRoot;
+use crate::window::{RawWindowIo, WindowIo, WindowPlan};
 
 const FUNCTIONS_PATH: &str = "functions";
 const CONFIGS_PATH: &str = "configs";
@@ -43,6 +41,7 @@ const UDC_NODE: &str = "UDC";
 const READY_NODE: &str = "ready";
 
 /* Written to a gadget's UDC attribute to unbind it; an empty write never reaches the kernel */
+#[cfg_attr(not(test), allow(dead_code))]
 pub const UNBIND: &str = "\n";
 
 /*
@@ -56,6 +55,12 @@ pub trait Attribute: Send {
     fn write(&mut self, value: &str) -> io::Result<()>;
 }
 
+/*
+ * Links, unlinks and UDC writes of an adopted gadget happen inside the
+ * critical window, through open_window() and raw syscalls; outside tests
+ * nothing calls those trait methods.
+ */
+#[cfg_attr(not(test), allow(dead_code))]
 pub trait ConfigFs: Send + Sync {
     /* Function directories of a gadget, in creation order */
     fn functions(&self, gadget: &str) -> io::Result<Vec<String>>;
@@ -118,8 +123,20 @@ pub trait ConfigFs: Send + Sync {
      */
     fn ffs_ready(&self, gadget: &str, function: &str) -> io::Result<Option<bool>>;
 
+    /* Entries of a directory below the gadget directory, for example the LUNs of functions/mass_storage.0 */
+    fn entries(&self, gadget: &str, path: &str) -> io::Result<Vec<String>>;
+
     /* Write an attribute below the gadget directory, for example functions/mass_storage.0/lun.0/file */
     fn write_attr(&self, gadget: &str, path: &str, value: &str) -> io::Result<()>;
+
+    /* Read an attribute below the gadget directory through a new handle, trimmed */
+    fn read_attr(&self, gadget: &str, path: &str) -> io::Result<String>;
+
+    /*
+     * Open everything a critical window needs (see window.rs) while the
+     * gadget is still bound: the window itself only uses what this returns.
+     */
+    fn open_window(&self, plan: &WindowPlan) -> io::Result<Box<dyn WindowIo>>;
 }
 
 /* configfs as mounted on the running system (or below a SysRoot) */
@@ -243,6 +260,12 @@ impl ConfigFs for SysConfigFs {
         return Ok(Box::new(SysAttribute { file }));
     }
 
+    /* A new read-only handle: reading, as --plan does, needs no write permission */
+    fn read_udc(&self, gadget: &str) -> io::Result<String> {
+        let value = fs::read_to_string(self.sys.gadget(gadget).join(UDC_NODE))?;
+        return Ok(value.trim_end().to_string());
+    }
+
     fn ffs_ready(&self, gadget: &str, function: &str) -> io::Result<Option<bool>> {
         let value = match fs::read_to_string(self.function_path(gadget, function).join(READY_NODE))
         {
@@ -261,12 +284,28 @@ impl ConfigFs for SysConfigFs {
         };
     }
 
+    fn entries(&self, gadget: &str, path: &str) -> io::Result<Vec<String>> {
+        return names(self.sys.gadget(gadget).join(path));
+    }
+
     fn write_attr(&self, gadget: &str, path: &str, value: &str) -> io::Result<()> {
         let file = OpenOptions::new()
             .write(true)
             .open(self.sys.gadget(gadget).join(path))?;
         let mut attribute = SysAttribute { file };
         return attribute.write(value);
+    }
+
+    fn read_attr(&self, gadget: &str, path: &str) -> io::Result<String> {
+        let value = fs::read_to_string(self.sys.gadget(gadget).join(path))?;
+        return Ok(value.trim().to_string());
+    }
+
+    fn open_window(&self, plan: &WindowPlan) -> io::Result<Box<dyn WindowIo>> {
+        return Ok(Box::new(RawWindowIo::open(
+            &self.sys.gadget(&plan.gadget),
+            plan,
+        )?));
     }
 }
 
@@ -309,7 +348,8 @@ pub mod fake {
     use std::io;
     use std::sync::{Arc, Mutex};
 
-    use super::{Attribute, ConfigFs};
+    use super::{Attribute, ConfigFs, UNBIND};
+    use crate::window::{WindowIo, WindowPlan};
 
     fn errno(code: i32) -> io::Error {
         return io::Error::from_raw_os_error(code);
@@ -334,7 +374,12 @@ pub mod fake {
         ReadUdc(String),
         WriteUdc(String, String),
         FfsReady(String, String),
+        Entries(String, String),
         WriteAttr(String, String, String),
+        ReadAttr(String, String),
+        OpenWindow(String),
+        /* A mode service call, "start <service>" etc., logged by service::fake::FakeServices */
+        Service(String),
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -342,6 +387,8 @@ pub mod fake {
         pub op: FakeOp,
         /* None: success, Some(errno): failure */
         pub errno: Option<i32>,
+        /* Made by the critical window (FakeWindowIo) */
+        pub window: bool,
     }
 
     #[derive(Debug, Clone, Default)]
@@ -353,8 +400,8 @@ pub mod fake {
         pub has_ready_attr: bool,
         /* FunctionFS with no_disconnect: the daemon closed, the unbind is deferred */
         pub deactivated: bool,
-        /* Mass storage: the worker is inside a command on the backing file */
-        pub lun_busy: bool,
+        /* Mass storage: LUN directories, and whether the worker is inside a command on its backing file */
+        pub luns: BTreeMap<String, bool>,
     }
 
     impl FakeFunction {
@@ -402,6 +449,7 @@ pub mod fake {
     }
 
     type Hook = Box<dyn FnMut(&mut FakeState) + Send>;
+    type PauseHook = Box<dyn FnMut(&mut FakeState, u32) + Send>;
 
     #[derive(Default)]
     pub struct FakeState {
@@ -413,6 +461,11 @@ pub mod fake {
         ops: Vec<FakeRecord>,
         faults: BTreeMap<usize, i32>,
         hooks: BTreeMap<usize, Hook>,
+        /* Calls are being made by the window */
+        window: bool,
+        /* Pauses of the window's retry loop, and what happens at each */
+        pub pauses: u32,
+        on_pause: Option<PauseHook>,
     }
 
     impl FakeState {
@@ -433,6 +486,7 @@ pub mod fake {
             self.ops.push(FakeRecord {
                 op: op.clone(),
                 errno: None,
+                window: self.window,
             });
             if let Some(code) = self.faults.remove(&index) {
                 self.ops[index].errno = Some(code);
@@ -483,7 +537,7 @@ pub mod fake {
             if g.bound
                 && g.linked_functions()
                     .iter()
-                    .any(|f| f.name.starts_with("mass_storage.") && f.lun_busy)
+                    .any(|f| f.name.starts_with("mass_storage.") && f.luns.values().any(|b| *b))
             {
                 /* fsg_unbind waits uninterruptibly for the worker */
                 self.deadlocked = true;
@@ -534,12 +588,17 @@ pub mod fake {
                 return Err(errno(libc::EBUSY));
             }
             let ffs = function.starts_with("ffs.");
+            /* f_mass_storage creates lun.0 itself; more LUNs are made with mkdir */
+            let mut luns = BTreeMap::new();
+            if function.starts_with("mass_storage.") {
+                luns.insert("lun.0".to_string(), false);
+            }
             self.gadget_mut(gadget)?.functions.push(FakeFunction {
                 name: function.to_string(),
                 ready: false,
                 has_ready_attr: ffs,
                 deactivated: false,
-                lun_busy: false,
+                luns,
             });
             return Ok(());
         }
@@ -592,7 +651,7 @@ pub mod fake {
             return Ok(());
         }
 
-        fn unlink(&mut self, gadget: &str, config: &str, link: &str) -> io::Result<()> {
+        pub fn unlink(&mut self, gadget: &str, config: &str, link: &str) -> io::Result<()> {
             let g = self.gadget(gadget)?;
             let Some(links) = g.configs.get(config) else {
                 return Err(errno(libc::ENOENT));
@@ -628,8 +687,11 @@ pub mod fake {
                 let Some(f) = g.function_mut(function) else {
                     return Err(errno(libc::ENOENT));
                 };
-                if parts.last() == Some(&"forced_eject") && value.trim() == "1" {
-                    f.lun_busy = false;
+                if parts.len() == 4 && parts[3] == "forced_eject" && value.trim() == "1" {
+                    let Some(busy) = f.luns.get_mut(parts[2]) else {
+                        return Err(errno(libc::ENOENT));
+                    };
+                    *busy = false;
                 }
             }
             self.gadget_mut(gadget)?
@@ -749,13 +811,24 @@ pub mod fake {
         }
 
         pub fn set_lun_busy(&self, gadget: &str, function: &str, busy: bool) {
+            self.set_busy(gadget, function, "lun.0", busy);
+        }
+
+        /* Create 'lun' if needed, and set whether it is busy with its backing file */
+        pub fn set_busy(&self, gadget: &str, function: &str, lun: &str, busy: bool) {
             self.with_state(|s| {
                 s.gadgets
                     .get_mut(gadget)
                     .and_then(|g| g.function_mut(function))
                     .expect("no such function")
-                    .lun_busy = busy;
+                    .luns
+                    .insert(lun.to_string(), busy);
             });
+        }
+
+        /* A mode service call made by FakeServices: numbered and logged like any other */
+        pub fn service(&self, call: &str) -> io::Result<()> {
+            return self.run(FakeOp::Service(call.to_string()), |_| Ok(()));
         }
 
         /* The FunctionFS daemon closes its files (K10) */
@@ -817,6 +890,42 @@ pub mod fake {
         pub fn before_op(&self, index: usize, hook: impl FnMut(&mut FakeState) + Send + 'static) {
             self.with_state(|s| {
                 s.hooks.insert(index, Box::new(hook));
+            });
+        }
+
+        /* Run 'hook' at every pause of a window's retry loop, with the pause count */
+        pub fn on_pause(&self, hook: impl FnMut(&mut FakeState, u32) + Send + 'static) {
+            self.with_state(|s| {
+                s.on_pause = Some(Box::new(hook));
+            });
+        }
+
+        /* Set an attribute without logging, as the kernel would */
+        pub fn set_attr(&self, gadget: &str, path: &str, value: &str) {
+            self.with_state(|s| {
+                s.gadgets
+                    .get_mut(gadget)
+                    .expect("no such gadget")
+                    .attrs
+                    .insert(path.to_string(), value.to_string());
+            });
+        }
+
+        /* (link, function) of a configuration, without logging */
+        pub fn linked(&self, gadget: &str, config: &str) -> Vec<(String, String)> {
+            return self.with_state(|s| {
+                s.gadgets
+                    .get(gadget)
+                    .and_then(|g| g.configs.get(config).cloned())
+                    .unwrap_or_default()
+            });
+        }
+
+        pub fn has_function(&self, gadget: &str, function: &str) -> bool {
+            return self.with_state(|s| {
+                s.gadgets
+                    .get(gadget)
+                    .is_some_and(|g| g.function(function).is_some())
             });
         }
 
@@ -960,11 +1069,130 @@ pub mod fake {
             );
         }
 
+        fn entries(&self, gadget: &str, path: &str) -> io::Result<Vec<String>> {
+            return self.run(FakeOp::Entries(gadget.to_string(), path.to_string()), |s| {
+                let parts: Vec<&str> = path.split('/').collect();
+                let ["functions", function] = parts[..] else {
+                    return Err(errno(libc::ENOENT));
+                };
+                let f = s
+                    .gadget(gadget)?
+                    .function(function)
+                    .ok_or(errno(libc::ENOENT))?;
+                return Ok(f.luns.keys().cloned().collect());
+            });
+        }
+
         fn write_attr(&self, gadget: &str, path: &str, value: &str) -> io::Result<()> {
             return self.run(
                 FakeOp::WriteAttr(gadget.to_string(), path.to_string(), value.to_string()),
                 |s| s.write_attr(gadget, path, value),
             );
+        }
+
+        fn read_attr(&self, gadget: &str, path: &str) -> io::Result<String> {
+            return self.run(
+                FakeOp::ReadAttr(gadget.to_string(), path.to_string()),
+                |s| {
+                    s.gadget(gadget)?
+                        .attrs
+                        .get(path)
+                        .map(|value| value.trim().to_string())
+                        .ok_or(errno(libc::ENOENT))
+                },
+            );
+        }
+
+        fn open_window(&self, plan: &WindowPlan) -> io::Result<Box<dyn WindowIo>> {
+            self.run(FakeOp::OpenWindow(plan.gadget.clone()), |s| {
+                s.gadget(&plan.gadget).map(|_| ())
+            })?;
+            return Ok(Box::new(FakeWindowIo {
+                fs: self.clone(),
+                plan: plan.clone(),
+            }));
+        }
+    }
+
+    /*
+     * The window's syscalls on the fake: every call goes through the
+     * ConfigFs trait, so it is numbered, logged (marked as a window call) and
+     * can be failed or preceded by a hook like any other.
+     */
+    pub struct FakeWindowIo {
+        fs: FakeConfigFs,
+        plan: WindowPlan,
+    }
+
+    impl FakeWindowIo {
+        fn windowed<T>(&self, f: impl FnOnce(&FakeConfigFs) -> io::Result<T>) -> Result<T, i32> {
+            self.fs.with_state(|s| s.window = true);
+            let result = f(&self.fs);
+            self.fs.with_state(|s| s.window = false);
+            return result.map_err(|err| err.raw_os_error().unwrap_or(libc::EIO));
+        }
+    }
+
+    impl WindowIo for FakeWindowIo {
+        fn unbind(&mut self) -> Result<(), i32> {
+            let gadget = self.plan.gadget.clone();
+            return self.windowed(|fs| fs.write_udc(&gadget, UNBIND));
+        }
+
+        fn bind(&mut self) -> Result<(), i32> {
+            let gadget = self.plan.gadget.clone();
+            let udc = self.plan.udc.clone();
+            return self.windowed(|fs| fs.write_udc(&gadget, &udc));
+        }
+
+        fn unlink(&mut self, entry: usize) -> Result<(), i32> {
+            let plan = self.plan.clone();
+            let link = &plan.entries[entry].link;
+            return self.windowed(|fs| fs.unlink(&plan.gadget, &plan.config, link));
+        }
+
+        fn link(&mut self, entry: usize) -> Result<(), i32> {
+            let plan = self.plan.clone();
+            let entry = &plan.entries[entry];
+            return self.windowed(|fs| {
+                fs.link_function(
+                    &plan.gadget,
+                    &plan.config,
+                    &entry.link,
+                    &plan.gadget,
+                    &entry.function,
+                )
+            });
+        }
+
+        fn ready(&mut self, entry: usize) -> Result<Option<bool>, i32> {
+            let gadget = self.plan.gadget.clone();
+            let function = self.plan.entries[entry].function.clone();
+            return self.windowed(|fs| fs.ffs_ready(&gadget, &function));
+        }
+
+        fn udc_set(&mut self) -> bool {
+            let gadget = self.plan.gadget.clone();
+            return self
+                .windowed(|fs| fs.read_udc(&gadget))
+                .is_ok_and(|udc| !udc.is_empty());
+        }
+
+        fn pause(&mut self, _millis: u64) {
+            let pauses = self.fs.with_state(|s| {
+                s.pauses += 1;
+                let pauses = s.pauses;
+                if let Some(mut hook) = s.on_pause.take() {
+                    hook(s, pauses);
+                    s.on_pause = Some(hook);
+                }
+                pauses
+            });
+            assert!(pauses < 1000, "the window never managed to bind");
+        }
+
+        fn now_us(&mut self) -> u64 {
+            return 0;
         }
     }
 }
@@ -1150,6 +1378,21 @@ mod tests {
                 .as_deref(),
             Some("1")
         );
+
+        /* Every busy LUN blocks the unbind, not only lun.0 */
+        let fs = bound_gadget();
+        fs.write_udc("g", UNBIND).unwrap();
+        fs.mkdir_function("g", "mass_storage.0").unwrap();
+        fs.link("g", "c.1", "mass_storage.0").unwrap();
+        fs.write_udc("g", "udc0").unwrap();
+        fs.set_busy("g", "mass_storage.0", "lun.1", true);
+        assert_eq!(
+            fs.entries("g", "functions/mass_storage.0").unwrap(),
+            vec!["lun.0".to_string(), "lun.1".to_string()]
+        );
+        fs.write_attr("g", "functions/mass_storage.0/lun.0/forced_eject", "1")
+            .unwrap();
+        assert_eq!(code(fs.write_udc("g", UNBIND)), Some(libc::EDEADLK));
     }
 
     #[test]
@@ -1272,5 +1515,25 @@ mod tests {
         );
         assert!(fs.write_attr("g", "no/such/attribute", "1").is_err());
         assert!(fs.read_udc("missing").is_err());
+        assert_eq!(fs.entries("g", "configs").unwrap(), vec!["c.1".to_string()]);
+    }
+
+    /* Reading the UDC attribute, as --plan does, needs no write permission */
+    #[test]
+    fn sysconfigfs_reads_the_udc_attribute_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = TempRoot::new("sysconfigfs-read-only");
+        root.write("sys/kernel/config/usb_gadget/g/UDC", "udc0\n");
+        let sys = SysRoot::under(&root.path);
+        let udc = sys.gadget("g").join("UDC");
+        fs::set_permissions(&udc, fs::Permissions::from_mode(0o444)).unwrap();
+
+        let cfs = SysConfigFs::new(sys);
+        assert_eq!(cfs.read_udc("g").unwrap(), "udc0");
+        /* Opening for writing still needs it (root bypasses the mode bits) */
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(cfs.open_udc("g").is_err());
+        }
     }
 }

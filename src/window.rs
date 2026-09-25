@@ -36,9 +36,6 @@
  *   previous one, else only the pinned functions, retried until it binds.
  */
 
-/* The adopted-gadget transaction that uses this is not part of this change yet */
-#![allow(dead_code)]
-
 use std::ffi::{CStr, CString};
 use std::fs::OpenOptions;
 use std::io;

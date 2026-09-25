@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while a declared gadget with `pinned_functions` is bound.
 - `[main] foreign_gadgets = "preserve"` leaves every gadget usb-signaller did not create alone.
   The default, `"replace"`, keeps the previous behaviour.
+- `[gadget.<dir>] adopt = true` adopts a declared gadget: usb-signaller switches between
+  `charging_only`, `developer_mode` and `tethering_mode` by linking its own functions next to
+  the pinned ones, in place, without ever unlinking a pin. Adopting touches nothing; a switch
+  unbinds and rebinds the gadget once, from a memory-locked thread, and always leaves it bound.
+  Switching between developer and tethering mode, or to the mode already composed, writes
+  nothing to configfs. Other modes are refused while a gadget is adopted.
+- `[gadget.<dir>]` keys `config` and `allowed_modes` select the configuration to manage and
+  restrict the modes offered for an adopted gadget.
+- `/run/usb-signaller/state.env` describes the gadget of the current mode; the developer and
+  tethering scripts use it to find the network interface.
+- A declared or adopted gadget whose UDC is away, for example during a switch to host role,
+  keeps its UDC attribute and is bound again by the kernel when the UDC returns. Until then
+  usb-signaller keeps it adopted, refuses mode switches and writes no USB role.
 
 ### Changed
 - Paths to configfs, sysfs and procfs are no longer hard-coded, so tests can run against a
@@ -22,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mode switches run one at a time: D-Bus calls, the default mode at startup and the cleanup on
   SIGTERM share one lock, and D-Bus calls are no longer handled in parallel tasks.
 - Configuration is read once at startup instead of on every use.
+- The runtime uses two worker threads and at most four blocking threads.
+- `libc` is a new dependency.
 - Configuration is searched in `/run` instead of `/var/run`, as UAPI.6 specifies.
 - A missing configuration is no longer an error: defaults are used.
 - A broken configuration file (unreadable, unparseable or with an invalid value) is reported
