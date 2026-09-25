@@ -102,7 +102,7 @@ impl UDC {
         }
     }
 
-    pub fn set_mode(udc: Self, mode: UDCMode) -> anyhow::Result<Self> {
+    pub fn set_mode(udc: Self, mode: UDCMode, config: &Configuration) -> anyhow::Result<Self> {
         println!(
             "Setting mode of UDC {} from {:?} to {:?}",
             udc.name, udc.mode, mode
@@ -215,7 +215,7 @@ impl UDC {
              * image comes from the [mass_storage] config section, so bail out
              * early here if it is not set. */
             UDCMode::MassStorage | UDCMode::CdRom => {
-                Configuration::get_storage_path()?;
+                config.storage_path()?;
                 name = "usb-signaller-mass-storage";
                 vendor = "Linux Foundation";
                 product = "Mass Storage USB gadget";
@@ -395,7 +395,7 @@ impl UDC {
                  * comes from the config; CD-ROM mode differs from plain mass
                  * storage only by the 'cdrom' flag.
                  */
-                let image = Configuration::get_storage_path()?;
+                let image = config.storage_path()?;
                 let cdrom = mode == UDCMode::CdRom;
                 let lun = PathBuf::from("/sys/kernel/config")
                     .join("usb_gadget")

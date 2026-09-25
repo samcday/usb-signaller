@@ -1,19 +1,30 @@
 use anyhow::Result;
 use std::string::String;
+use std::sync::Arc;
 use tokio::time::{Duration, sleep};
 use zbus::{Connection, connection, interface, object_server::SignalEmitter};
 
+use crate::configuration::Configuration;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::URSRole;
 use crate::urs::{URS, discover_urss};
 use crate::utils::{string_to_udcmode, udcmode_to_string};
 
-pub struct UsbModedDBus;
+pub struct UsbModedDBus {
+    /* Configuration read once at startup */
+    config: Arc<Configuration>,
+}
 
-pub async fn create_usbmoded_connection() -> Result<Connection> {
+impl UsbModedDBus {
+    pub fn new(config: Arc<Configuration>) -> Self {
+        return Self { config };
+    }
+}
+
+pub async fn create_usbmoded_connection(config: Arc<Configuration>) -> Result<Connection> {
     return Ok(connection::Builder::system()?
         .name("com.meego.usb_moded")?
-        .serve_at("/com/meego/usb_moded", UsbModedDBus)?
+        .serve_at("/com/meego/usb_moded", UsbModedDBus::new(config))?
         .build()
         .await?);
 }
@@ -79,7 +90,7 @@ impl UsbModedDBus {
         for name in &discover_udcs() {
             match UDC::load(name) {
                 Ok(udc) => {
-                    match UDC::set_mode(udc, target_mode.clone()) {
+                    match UDC::set_mode(udc, target_mode.clone(), &self.config) {
                         Ok(udc) => {
                             println!("UDC reconfigured:");
                             println!("  Name: {}", udc.name);

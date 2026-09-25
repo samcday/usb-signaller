@@ -22,6 +22,7 @@
 
 use anyhow::Result;
 use std::process;
+use std::sync::Arc;
 use tokio::signal;
 use tokio::task::LocalSet;
 use zbus::object_server::SignalEmitter;
@@ -42,8 +43,39 @@ use crate::monitor::monitor_usb_events;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
 
+const USAGE: &str = "Usage: usb-signaller [--print-config]";
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    let mut print_config = false;
+    for argument in std::env::args().skip(1) {
+        match argument.as_str() {
+            "--print-config" => print_config = true,
+            "--help" | "-h" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            _ => {
+                eprintln!("❌ Unknown argument: {argument}");
+                eprintln!("{USAGE}");
+                process::exit(2);
+            }
+        }
+    }
+
+    /* Print the merged configuration and the file that set each key, without touching D-Bus or USB */
+    if print_config {
+        let config = Configuration::load_quietly();
+        print!("{}", config.render());
+        if config.is_broken() {
+            process::exit(1);
+        }
+        return Ok(());
+    }
+
+    /* Configuration is read once, every consumer shares this snapshot */
+    let config = Arc::new(Configuration::load());
+
     let mut has_hardware: bool = false;
 
     println!("ℹ️  Pre-flight checks");
@@ -101,15 +133,20 @@ async fn main() -> Result<()> {
 
     println!("ℹ️  Running DBus server");
     /* Create DBus server */
-    let connection = create_usbmoded_connection().await?;
+    let connection = create_usbmoded_connection(config.clone()).await?;
+    let dbus = UsbModedDBus::new(config.clone());
 
     /* Apply default mode if needed */
-    if let Ok(default_mode) = Configuration::get_default_mode() {
+    if config.is_broken() {
+        eprintln!("❌ Configuration is broken, not applying a default mode");
+    } else if let Some(default_mode) = config.default_mode() {
         println!("ℹ️  Applying default mode: {default_mode}");
         let emitter = SignalEmitter::new(&connection.clone(), "/com/meego/usb_moded")?;
-        if let Err(error) = UsbModedDBus::set_mode(&UsbModedDBus, &default_mode, emitter).await {
+        if let Err(error) = dbus.set_mode(default_mode, emitter).await {
             eprintln!("⚠️  Failed to set default mode: {error:?}");
         };
+    } else {
+        println!("ℹ️  No default mode configured");
     }
 
     /* Spawn udev monitor as background task */
@@ -141,9 +178,7 @@ async fn main() -> Result<()> {
             println!("ℹ️  Cleaning up!");
             let emitter =
                 SignalEmitter::new(&shutdown_connection.clone(), "/com/meego/usb_moded").unwrap();
-            if let Err(error) =
-                UsbModedDBus::set_mode(&UsbModedDBus, "charging_only", emitter).await
-            {
+            if let Err(error) = dbus.set_mode("charging_only", emitter).await {
                 eprintln!("⚠️  Failed to clean up before shutdown: {error:?}");
             };
         })
