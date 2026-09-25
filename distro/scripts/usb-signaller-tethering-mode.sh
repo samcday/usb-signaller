@@ -4,9 +4,21 @@
 #
 # Copyright (c) Dylan Van Assche (2025-2026)
 CONFIGFS="/sys/kernel/config/usb_gadget"
-IFACE=$(cat "$CONFIGFS"/usb-signaller-tethering/functions/ncm.*/ifname 2>/dev/null)
+
+# usb-signaller describes the gadget it manages, for example one adopted
+# from the initramfs, in this file. Without it, use its own gadget.
+STATE_ENV="/run/usb-signaller/state.env"
+if [ -r "$STATE_ENV" ]; then
+    # shellcheck source=/dev/null
+    . "$STATE_ENV"
+fi
+if [ "$USB_SIGNALLER_MODE" != "tethering_mode" ]; then
+    USB_SIGNALLER_CONNECTION_NAME=""
+fi
+
+IFACE=${USB_SIGNALLER_NCM_IFNAME:-$(cat "$CONFIGFS"/usb-signaller-tethering/functions/ncm.*/ifname 2>/dev/null)}
 IFACE=${IFACE:-"usb0"}
-CONNECTION_NAME=$(cat "$CONFIGFS"/usb-signaller-tethering/configs/*/strings/0x409/configuration 2>/dev/null)
+CONNECTION_NAME=${USB_SIGNALLER_CONNECTION_NAME:-$(cat "$CONFIGFS"/usb-signaller-tethering/configs/*/strings/0x409/configuration 2>/dev/null)}
 CONNECTION_NAME=${CONNECTION_NAME:-"Tethering Mode"}
 
 up() {

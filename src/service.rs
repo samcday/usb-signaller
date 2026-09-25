@@ -52,3 +52,103 @@ pub fn service_start(service: &str) -> anyhow::Result<()> {
 pub fn service_stop(service: &str) -> anyhow::Result<()> {
     return service_run(service, "stop");
 }
+
+/*
+ * Starting and stopping mode services and unmounting FunctionFS, behind a
+ * trait so the adopted-gadget transaction can be tested without an init
+ * system.
+ */
+pub trait ModeServices: Send + Sync {
+    fn start(&self, service: &str) -> anyhow::Result<()>;
+    fn stop(&self, service: &str) -> anyhow::Result<()>;
+    fn umount_functionfs(&self, path: &str) -> anyhow::Result<()>;
+}
+
+/* The init system of the running system */
+pub struct SystemServices;
+
+impl ModeServices for SystemServices {
+    fn start(&self, service: &str) -> anyhow::Result<()> {
+        return service_start(service);
+    }
+
+    fn stop(&self, service: &str) -> anyhow::Result<()> {
+        return service_stop(service);
+    }
+
+    fn umount_functionfs(&self, path: &str) -> anyhow::Result<()> {
+        return crate::sysfs::sysfs_umount_functionfs(path);
+    }
+}
+
+#[cfg(test)]
+pub mod fake {
+    use super::ModeServices;
+    use crate::configfs::fake::FakeConfigFs;
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+
+    /*
+     * Records every call as "start <service>", "stop <service>" or
+     * "umount <path>". With logged(), every call also goes into the
+     * configfs fake's numbered log, so tests see services and configfs
+     * calls in one order and can fail a service call like any other.
+     */
+    #[derive(Default)]
+    pub struct FakeServices {
+        pub calls: Mutex<Vec<String>>,
+        /* Services whose start fails */
+        pub failing: Mutex<BTreeSet<String>>,
+        log: Option<FakeConfigFs>,
+    }
+
+    impl FakeServices {
+        pub fn logged(fs: &FakeConfigFs) -> Self {
+            return Self {
+                log: Some(fs.clone()),
+                ..Self::default()
+            };
+        }
+
+        fn call(&self, call: String) -> anyhow::Result<()> {
+            self.calls.lock().unwrap().push(call.clone());
+            if let Some(fs) = &self.log {
+                fs.service(&call)
+                    .map_err(|err| anyhow::anyhow!("{call} failed: {err}"))?;
+            }
+            return Ok(());
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            return self.calls.lock().unwrap().clone();
+        }
+
+        pub fn clear(&self) {
+            self.calls.lock().unwrap().clear();
+        }
+
+        pub fn fail_start(&self, service: &str) {
+            self.failing.lock().unwrap().insert(service.to_string());
+        }
+    }
+
+    impl ModeServices for FakeServices {
+        fn start(&self, service: &str) -> anyhow::Result<()> {
+            self.call(format!("start {service}"))?;
+            if self.failing.lock().unwrap().contains(service) {
+                return Err(anyhow::anyhow!(
+                    "Failed to start systemd service: {service}"
+                ));
+            }
+            return Ok(());
+        }
+
+        fn stop(&self, service: &str) -> anyhow::Result<()> {
+            return self.call(format!("stop {service}"));
+        }
+
+        fn umount_functionfs(&self, path: &str) -> anyhow::Result<()> {
+            return self.call(format!("umount {path}"));
+        }
+    }
+}
