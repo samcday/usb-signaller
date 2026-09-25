@@ -508,10 +508,13 @@ pub async fn create_usbmoded_connection(daemon: Arc<Daemon>) -> Result<Connectio
 }
 
 /*
- * spawn = false: method calls are handled one after the other instead of in
- * a task each, so they cannot interleave configfs changes.
+ * Every method call runs in a task of its own, so a call that waits, such
+ * as mode_request rereading the role, never holds up the others. Gadgets
+ * are only changed under the daemon lock, which set_mode shares with the
+ * default mode at startup and the SIGTERM cleanup: switches never
+ * interleave, but concurrent calls are not ordered.
  */
-#[interface(name = "com.meego.usb_moded", spawn = false)]
+#[interface(name = "com.meego.usb_moded")]
 impl UsbModedDBus {
     #[zbus(signal, name = "sig_usb_event_ind")]
     pub async fn sig_usb_event_ind(emitter: &SignalEmitter<'_>, event: String) -> zbus::Result<()>;
@@ -541,8 +544,8 @@ impl UsbModedDBus {
             for _n in 1..10 {
                 /*
                  * Read under the lock, so never while a mode is being
-                 * changed, but sleep without it: a mode switch or the
-                 * SIGTERM cleanup must not wait for these retries.
+                 * changed, but sleep without it: a mode switch, get_modes
+                 * or the SIGTERM cleanup must not wait for these retries.
                  */
                 let core = self.daemon.core.lock().await;
                 if let Ok(urs) = URS::load(sys, name) {

@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory tree. Configfs changes can be tested against a fake that follows the kernel's
   rules.
 - Mode switches run one at a time: D-Bus calls, the default mode at startup and the cleanup on
-  SIGTERM share one lock, and D-Bus calls are no longer handled in parallel tasks.
+  SIGTERM share one lock.
 - Configuration is read once at startup instead of on every use.
 - The runtime uses two worker threads and at most four blocking threads.
 - `libc` is a new dependency.
