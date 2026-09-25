@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use crate::configuration::is_owned_gadget;
 use crate::gadget::{ConfigFsGadget, discover_gadgets};
 use crate::sysfs::{sysfs_read, sysfs_write};
 use crate::udc::UDC;
@@ -123,9 +124,21 @@ impl URS {
                         )?;
                         Self::wait_for_role(&switch_name, "host")?;
 
+                        /*
+                         * Only remove gadgets usb-signaller created. A failure
+                         * to remove one must not leave the others behind.
+                         */
                         println!("Cleaning up gadgets after switch to host role");
                         for gadget_name in discover_gadgets() {
-                            ConfigFsGadget::delete(gadget_name.as_str())?;
+                            if !is_owned_gadget(&gadget_name) {
+                                println!(
+                                    "ℹ️  Leaving gadget {gadget_name} alone: not created by usb-signaller"
+                                );
+                                continue;
+                            }
+                            if let Err(err) = ConfigFsGadget::delete(gadget_name.as_str()) {
+                                eprintln!("❌ Failed to remove gadget {gadget_name}: {err:?}");
+                            }
                         }
 
                         return URS::load(&switch_name);

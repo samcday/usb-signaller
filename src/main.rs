@@ -31,6 +31,7 @@ mod configuration;
 mod dbus;
 mod gadget;
 mod monitor;
+mod policy;
 mod service;
 mod sysfs;
 mod udc;
@@ -101,6 +102,11 @@ async fn main() -> Result<()> {
         println!(" - Name: {}", udc.name);
         println!("   Enabled: {}", udc.enabled);
         println!("   Mode: {:?}", udc.mode);
+        if udc.gadget.is_none()
+            && let Some(name) = &udc.bound_gadget
+        {
+            println!("   Gadget: {name} (unreadable)");
+        }
         if let Some(gadget) = udc.gadget {
             println!("   Gadget: {}", gadget.name);
             println!(
@@ -178,7 +184,7 @@ async fn main() -> Result<()> {
             println!("ℹ️  Cleaning up!");
             let emitter =
                 SignalEmitter::new(&shutdown_connection.clone(), "/com/meego/usb_moded").unwrap();
-            if let Err(error) = dbus.set_mode("charging_only", emitter).await {
+            if let Err(error) = dbus.shutdown(emitter).await {
                 eprintln!("⚠️  Failed to clean up before shutdown: {error:?}");
             };
         })

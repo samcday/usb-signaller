@@ -19,6 +19,7 @@
 use crate::configuration::Configuration;
 use crate::gadget::ConfigFsGadget;
 use crate::gadget::discover_gadgets;
+use crate::policy::check_replaceable;
 use crate::service::{service_start, service_stop};
 use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs, sysfs_write};
 use crate::utils::dir_entries;
@@ -32,6 +33,10 @@ const IPV4_PATH: &str = "ipv4";
 const FORWARD_NODE: &str = "ip_forward";
 const UDC_PATH: &str = "udc";
 const STATE_NODE: &str = "state";
+const FUNCTION_NODE: &str = "function";
+const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
+const USB_GADGET_PATH: &str = "usb_gadget";
+const GADGET_UDC_NODE: &str = "UDC";
 const COMPATIBLE_NODE: &str = "compatible";
 
 #[derive(Debug)]
@@ -39,6 +44,8 @@ pub struct UDC {
     pub name: String,
     pub enabled: bool,
     pub mode: UDCMode,
+    /* Name of the configfs gadget bound to this UDC, even when it cannot be parsed */
+    pub bound_gadget: Option<String>,
     pub gadget: Option<ConfigFsGadget>,
 }
 
@@ -107,6 +114,11 @@ impl UDC {
             "Setting mode of UDC {} from {:?} to {:?}",
             udc.name, udc.mode, mode
         );
+
+        /* Never replace a declared gadget, or a foreign one that must be preserved */
+        if let Some(gadget) = &udc.bound_gadget {
+            check_replaceable(config, &udc.name, gadget)?;
+        }
 
         /* Prevent setting the same mode */
         if udc.mode == mode {
@@ -180,7 +192,7 @@ impl UDC {
             }
             UDCMode::Charging => {
                 /* Disable current gadget and userspace services to enforce charging-only */
-                if let Some(gadget) = udc.gadget {
+                if let Some(gadget) = udc.bound_gadget {
                     /*
                      * Services: ignore errors since these services might
                      * not be running when starting up. Errors are logged.
@@ -203,8 +215,8 @@ impl UDC {
                     }
 
                     /* Gadget */
-                    let _ = ConfigFsGadget::disable(gadget.name.as_str());
-                    ConfigFsGadget::delete(gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(gadget.as_str());
+                    ConfigFsGadget::delete(gadget.as_str())?;
                 }
 
                 return UDC::load(&udc.name);
@@ -247,7 +259,7 @@ impl UDC {
 
         /* If all preparations went well, disable current gadget and enable new one */
         println!("Disabling current active gadget");
-        if let Some(ref gadget) = udc.gadget {
+        if let Some(ref gadget) = udc.bound_gadget {
             /*
              * Services: ignore errors since these services might
              * not be running when starting up. Errors are logged.
@@ -270,13 +282,13 @@ impl UDC {
             }
 
             /* Disable gadget, if necessary */
-            let _ = ConfigFsGadget::disable(gadget.name.as_str());
+            let _ = ConfigFsGadget::disable(gadget.as_str());
         }
 
         /* If we get to this point, the new gadget is activated, remove the old gadget */
-        if let Some(gadget) = udc.gadget {
-            println!("Removing old gadget: {}", gadget.name);
-            ConfigFsGadget::delete(gadget.name.as_str())?;
+        if let Some(gadget) = udc.bound_gadget {
+            println!("Removing old gadget: {gadget}");
+            ConfigFsGadget::delete(gadget.as_str())?;
         }
 
         /* Launch userspace services needed for gadget */
@@ -444,6 +456,117 @@ impl UDC {
         return Ok(new_udc);
     }
 
+    /*
+     * Name of the configfs gadget bound to a UDC. The UDC's 'function'
+     * attribute holds the bound gadget driver's name, which configfs sets to
+     * the gadget directory name. Fall back to scanning every gadget's UDC
+     * attribute, skipping gadgets that cannot be read.
+     */
+    pub fn bound_gadget_name(udc_name: &str) -> Option<String> {
+        if let Ok(function) = sysfs_read(
+            PathBuf::from(SYSFS_CLASS_BASE_PATH)
+                .join(UDC_PATH)
+                .join(udc_name)
+                .join(FUNCTION_NODE),
+        ) {
+            if function.is_empty() {
+                return None;
+            }
+            if PathBuf::from(CONFIGFS_BASE_PATH)
+                .join(USB_GADGET_PATH)
+                .join(&function)
+                .is_dir()
+            {
+                return Some(function);
+            }
+        }
+
+        for gadget in discover_gadgets() {
+            if let Ok(udc) = sysfs_read(
+                PathBuf::from(CONFIGFS_BASE_PATH)
+                    .join(USB_GADGET_PATH)
+                    .join(&gadget)
+                    .join(GADGET_UDC_NODE),
+            ) && udc == udc_name
+            {
+                return Some(gadget);
+            }
+        }
+
+        return None;
+    }
+
+    /* (UDC, gadget) for every UDC that has a configfs gadget bound */
+    pub fn bound_gadgets() -> Vec<(String, String)> {
+        let mut bound = vec![];
+
+        for udc in discover_udcs() {
+            if let Some(gadget) = Self::bound_gadget_name(&udc) {
+                bound.push((udc, gadget));
+            }
+        }
+
+        return bound;
+    }
+
+    /* Mode of an enabled gadget, from the first function linked in its first configuration */
+    fn detect_mode(gadget: &ConfigFsGadget) -> anyhow::Result<UDCMode> {
+        let Some(function) = gadget
+            .configs
+            .first()
+            .and_then(|config| config.functions.first())
+        else {
+            eprintln!(
+                "❌ Cannot determine mode for gadget {}: no linked function",
+                gadget.name
+            );
+            return Ok(UDCMode::Unknown);
+        };
+
+        /* USB Ethernet NCM gadget */
+        if function.name.starts_with("ncm.") {
+            /* Tethering mode allows IP forwarding such as using mobile data */
+            if Self::detect_tethering_mode()? {
+                return Ok(UDCMode::Tethering);
+            /* Netboot enforces the USB port into an readonly state */
+            } else if Self::detect_netboot_mode() {
+                return Ok(UDCMode::Netboot);
+            }
+            /* Developer mode only allows local data transfer */
+            return Ok(UDCMode::Developer);
+        /* USB FunctionFS MTP gadget */
+        } else if function.name.starts_with("ffs.mtp") {
+            return Ok(UDCMode::MTP);
+        /* USB FunctionFS Accessory gadget */
+        } else if function.name.starts_with("ffs.accessory") {
+            return Ok(UDCMode::Accessory);
+        /* USB mass-storage gadget: disk vs CD-ROM is told apart by
+         * the LUN 'cdrom' flag, not by any kept state. */
+        } else if function.name.starts_with("mass_storage.") {
+            let cdrom = sysfs_read(
+                PathBuf::from(CONFIGFS_BASE_PATH)
+                    .join(USB_GADGET_PATH)
+                    .join(&gadget.name)
+                    .join("functions")
+                    .join(&function.name)
+                    .join("lun.0")
+                    .join("cdrom"),
+            )
+            .map(|v| v.trim() == "1")
+            .unwrap_or(false);
+            if cdrom {
+                return Ok(UDCMode::CdRom);
+            }
+            return Ok(UDCMode::MassStorage);
+        }
+
+        eprintln!(
+            "❌ Cannot determine mode for gadget function {}",
+            function.name
+        );
+        return Ok(UDCMode::Unknown);
+    }
+
     pub fn load(udc_name: &str) -> anyhow::Result<Self> {
         let mut mode = UDCMode::Charging;
         let mut gadget = None;
@@ -451,64 +574,26 @@ impl UDC {
         /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
         let enabled = Self::is_enabled(udc_name)?;
 
-        /* Try to find a gadget assigned to the UDC */
-        for entry in discover_gadgets() {
-            let entry = ConfigFsGadget::load(&entry)?;
-            if udc_name == entry.udc {
-                if entry.enabled {
-                    /* USB Ethernet NCM gadget */
-                    if entry.configs[0].functions[0].name.starts_with("ncm.") {
-                        /* Tethering mode allows IP forwarding such as using mobile data */
-                        if Self::detect_tethering_mode()? {
-                            mode = UDCMode::Tethering;
-                        /* Netboot enforces the USB port into an readonly state */
-                        } else if Self::detect_netboot_mode() {
-                            mode = UDCMode::Netboot;
-                        /* Developer mode only allows local data transfer */
-                        } else {
-                            mode = UDCMode::Developer;
-                        }
-                    /* USB FunctionFS MTP gadget */
-                    } else if entry.configs[0].functions[0].name.starts_with("ffs.mtp") {
-                        mode = UDCMode::MTP;
-                    /* USB FunctionFS Accessory gadget */
-                    } else if entry.configs[0].functions[0]
-                        .name
-                        .starts_with("ffs.accessory")
-                    {
-                        mode = UDCMode::Accessory;
-                    /* USB mass-storage gadget: disk vs CD-ROM is told apart by
-                     * the LUN 'cdrom' flag, not by any kept state. */
-                    } else if entry.configs[0].functions[0]
-                        .name
-                        .starts_with("mass_storage.")
-                    {
-                        let cdrom = sysfs_read(
-                            PathBuf::from("/sys/kernel/config")
-                                .join("usb_gadget")
-                                .join(&entry.name)
-                                .join("functions")
-                                .join(&entry.configs[0].functions[0].name)
-                                .join("lun.0")
-                                .join("cdrom"),
-                        )
-                        .map(|v| v.trim() == "1")
-                        .unwrap_or(false);
-                        mode = if cdrom {
-                            UDCMode::CdRom
-                        } else {
-                            UDCMode::MassStorage
-                        };
-                    } else {
-                        mode = UDCMode::Unknown;
+        /* Find the gadget bound to the UDC; a gadget that cannot be parsed is still bound */
+        let bound_gadget = Self::bound_gadget_name(udc_name);
+        if let Some(name) = &bound_gadget {
+            match ConfigFsGadget::load(name) {
+                Ok(entry) => {
+                    if entry.udc != udc_name {
                         eprintln!(
-                            "❌ Cannot determine mode for gadget function {}",
-                            entry.configs[0].functions[0].name
+                            "⚠️  Gadget {name} is bound to UDC {udc_name} but its UDC attribute reads '{}'",
+                            entry.udc
                         );
                     }
+                    if entry.enabled {
+                        mode = Self::detect_mode(&entry)?;
+                    }
+                    gadget = Some(entry);
                 }
-                gadget = Some(entry);
-                break;
+                Err(err) => {
+                    eprintln!("⚠️  Cannot read gadget {name} bound to UDC {udc_name}: {err:?}");
+                    mode = UDCMode::Unknown;
+                }
             }
         }
 
@@ -516,6 +601,7 @@ impl UDC {
             name: udc_name.to_string(),
             enabled,
             mode,
+            bound_gadget,
             gadget,
         });
     }

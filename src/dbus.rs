@@ -5,6 +5,7 @@ use tokio::time::{Duration, sleep};
 use zbus::{Connection, connection, interface, object_server::SignalEmitter};
 
 use crate::configuration::Configuration;
+use crate::policy::{GadgetClass, check_host_mode, check_replaceable};
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::URSRole;
 use crate::urs::{URS, discover_urss};
@@ -18,6 +19,27 @@ pub struct UsbModedDBus {
 impl UsbModedDBus {
     pub fn new(config: Arc<Configuration>) -> Self {
         return Self { config };
+    }
+
+    /*
+     * Cleanup on SIGTERM: fall back to charging_only, unless a gadget that
+     * usb-signaller must not replace holds a UDC. That gadget, for example
+     * one serving the root filesystem, stays untouched: no configfs write.
+     */
+    pub async fn shutdown(&self, emitter: SignalEmitter<'_>) -> Result<(), zbus::fdo::Error> {
+        for (udc, gadget) in UDC::bound_gadgets() {
+            let class = GadgetClass::classify(&self.config, &gadget);
+            if class.is_protected() {
+                println!(
+                    "ℹ️  Leaving {} gadget {gadget} on UDC {udc} untouched",
+                    class.describe()
+                );
+                return Ok(());
+            }
+        }
+
+        self.set_mode("charging_only", emitter).await?;
+        return Ok(());
     }
 }
 
@@ -48,6 +70,25 @@ impl UsbModedDBus {
             return Err(zbus::fdo::Error::Failed(
                 "Netboot mode cannot be changed".into(),
             ));
+        }
+
+        /*
+         * Gadgets usb-signaller must not replace are checked before any USB
+         * role is written: host role removes the UDC, which unbinds them.
+         */
+        let bound = UDC::bound_gadgets();
+        if mode == "host_mode" {
+            if let Err(err) = check_host_mode(&self.config, &bound) {
+                eprintln!("❌ {err}");
+                return Err(zbus::fdo::Error::Failed(format!("{err}")));
+            }
+        } else {
+            for (udc, gadget) in &bound {
+                if let Err(err) = check_replaceable(&self.config, udc, gadget) {
+                    eprintln!("❌ {err}");
+                    return Err(zbus::fdo::Error::Failed(format!("{err}")));
+                }
+            }
         }
 
         /* USB Role Switcher */

@@ -9,15 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `--print-config` prints the merged configuration and the file that set each key.
+- `[gadget.<dir>]` sections declare gadgets created by someone else, for example an initramfs.
+  usb-signaller never disables, removes or replaces a declared gadget, and refuses `host_mode`
+  while a declared gadget with `pinned_functions` is bound.
+- `[main] foreign_gadgets = "preserve"` leaves every gadget usb-signaller did not create alone.
+  The default, `"replace"`, keeps the previous behaviour.
 
 ### Changed
 - Configuration is read once at startup instead of on every use.
 - Configuration is searched in `/run` instead of `/var/run`, as UAPI.6 specifies.
 - A missing configuration is no longer an error: defaults are used.
 - A broken configuration file (unreadable, unparseable or with an invalid value) is reported
-  with its path, and no value from any file is used.
+  with its path, and no value from any file is used. Gadgets usb-signaller did not create are
+  then preserved.
+- Unknown keys under `[main]`, for example a misspelt `foreign_gadgets`, are still ignored but
+  reported, and listed by `--print-config`.
 
 ### Fixed
+- One gadget that cannot be parsed no longer makes loading the UDC fail, and a gadget without
+  a linked function no longer crashes usb-signaller. The bound gadget is found through the
+  UDC's `function` attribute.
+- Switching to host role only removes gadgets usb-signaller created, and one failure no longer
+  stops the cleanup.
 - A later configuration file that contains a section without a key no longer resets that key,
   for example `default_mode`.
 
