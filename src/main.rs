@@ -27,6 +27,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::LocalSet;
 use zbus::object_server::SignalEmitter;
 
+mod configfs;
 mod configuration;
 mod dbus;
 mod gadget;
@@ -34,6 +35,7 @@ mod monitor;
 mod policy;
 mod service;
 mod sysfs;
+mod sysroot;
 mod udc;
 mod urs;
 mod utils;
@@ -41,6 +43,7 @@ mod utils;
 use crate::configuration::Configuration;
 use crate::dbus::{Daemon, UsbModedDBus, create_usbmoded_connection};
 use crate::monitor::monitor_usb_events;
+use crate::sysroot::SysRoot;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::{URS, discover_urss};
 
@@ -86,14 +89,15 @@ async fn main() -> Result<()> {
     /* Configuration is read once, every consumer shares this snapshot */
     let config = Arc::new(Configuration::load());
 
+    let sys = SysRoot::default();
     let mut has_hardware: bool = false;
 
     println!("ℹ️  Pre-flight checks");
 
     /* USB Role Switcher hardware detection */
     println!("🔍 Discovering URSs");
-    for name in &discover_urss() {
-        if let Ok(urs) = URS::load(name) {
+    for name in &discover_urss(&sys) {
+        if let Ok(urs) = URS::load(&sys, name) {
             println!(" - Name: {}", urs.name);
             println!("   Role: {:?}", urs.role);
             if let Some(udc) = urs.udc {
@@ -106,8 +110,8 @@ async fn main() -> Result<()> {
 
     /* USB Device Controller hardware detection */
     println!("🔍 Discovering UDCs");
-    for name in &discover_udcs() {
-        let udc = UDC::load(name)?;
+    for name in &discover_udcs(&sys) {
+        let udc = UDC::load(&sys, name)?;
         println!(" - Name: {}", udc.name);
         println!("   Enabled: {}", udc.enabled);
         println!("   Mode: {:?}", udc.mode);
@@ -148,7 +152,7 @@ async fn main() -> Result<()> {
 
     println!("ℹ️  Running DBus server");
     /* Create DBus server */
-    let daemon = Daemon::new(config.clone());
+    let daemon = Daemon::new(config.clone(), sys);
     let connection = create_usbmoded_connection(daemon.clone()).await?;
     /* Startup and shutdown go through the same instance, and lock, as D-Bus calls */
     let dbus = UsbModedDBus::new(daemon);

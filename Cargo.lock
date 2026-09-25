@@ -668,6 +668,7 @@ version = "0.4.2"
 dependencies = [
  "anyhow",
  "futures-lite",
+ "libc",
  "serde",
  "tokio",
  "tokio-udev",

@@ -22,22 +22,19 @@ use crate::gadget::discover_gadgets;
 use crate::policy::check_replaceable;
 use crate::service::{service_start, service_stop};
 use crate::sysfs::{sysfs_mount_functionfs, sysfs_read, sysfs_umount_functionfs, sysfs_write};
+use crate::sysroot::SysRoot;
 use crate::utils::dir_entries;
 use std::path::PathBuf;
 
-const DEVICE_TREE_BASE_PATH: &str = "/proc/device-tree";
-const SYSFS_CLASS_BASE_PATH: &str = "/sys/class";
-const SYSFS_PROC_BASE_PATH: &str = "/proc/sys";
 const NET_PATH: &str = "net";
 const IPV4_PATH: &str = "ipv4";
 const FORWARD_NODE: &str = "ip_forward";
 const UDC_PATH: &str = "udc";
 const STATE_NODE: &str = "state";
 const FUNCTION_NODE: &str = "function";
-const CONFIGFS_BASE_PATH: &str = "/sys/kernel/config";
-const USB_GADGET_PATH: &str = "usb_gadget";
 const GADGET_UDC_NODE: &str = "UDC";
 const COMPATIBLE_NODE: &str = "compatible";
+const DEFAULT_SERIALNUMBER: &str = "usb-signaller";
 
 #[derive(Debug)]
 pub struct UDC {
@@ -62,10 +59,10 @@ pub enum UDCMode {
     Unknown,
 }
 
-pub fn discover_udcs() -> Vec<String> {
+pub fn discover_udcs(sys: &SysRoot) -> Vec<String> {
     let mut udcs: Vec<String> = vec![];
 
-    for entry in dir_entries(PathBuf::from(SYSFS_CLASS_BASE_PATH).join(UDC_PATH)) {
+    for entry in dir_entries(sys.class(UDC_PATH)) {
         udcs.push(entry);
     }
 
@@ -78,10 +75,10 @@ impl UDC {
         return PathBuf::from("/dev/nbd0").exists();
     }
 
-    fn detect_tethering_mode() -> anyhow::Result<bool> {
+    fn detect_tethering_mode(sys: &SysRoot) -> anyhow::Result<bool> {
         /* Tethering mode enables IP forwarding */
         let state = sysfs_read(
-            PathBuf::from(SYSFS_PROC_BASE_PATH)
+            sys.proc_sys()
                 .join(NET_PATH)
                 .join(IPV4_PATH)
                 .join(FORWARD_NODE),
@@ -95,13 +92,8 @@ impl UDC {
         unreachable!("IP forwarding state is either 0 or 1");
     }
 
-    fn is_enabled(udc_name: &str) -> anyhow::Result<bool> {
-        let state = sysfs_read(
-            PathBuf::from(SYSFS_CLASS_BASE_PATH)
-                .join(UDC_PATH)
-                .join(udc_name)
-                .join(STATE_NODE),
-        )?;
+    fn is_enabled(sys: &SysRoot, udc_name: &str) -> anyhow::Result<bool> {
+        let state = sysfs_read(sys.class(UDC_PATH).join(udc_name).join(STATE_NODE))?;
         if state == "attached" || state == "not attached" {
             return Ok(false);
         } else {
@@ -109,7 +101,27 @@ impl UDC {
         }
     }
 
-    pub fn set_mode(udc: Self, mode: UDCMode, config: &Configuration) -> anyhow::Result<Self> {
+    /*
+     * Serial number for usb-signaller's own gadgets: the first device tree
+     * 'compatible' entry, or a fixed string on systems without a device tree.
+     */
+    fn serial_number(sys: &SysRoot) -> String {
+        if let Ok(compatible) = sysfs_read(sys.device_tree().join(COMPATIBLE_NODE))
+            && let Some(first) = compatible.split('\0').find(|entry| !entry.is_empty())
+        {
+            return first.to_string();
+        }
+
+        println!("ℹ️  No device tree compatible found, using serial number {DEFAULT_SERIALNUMBER}");
+        return DEFAULT_SERIALNUMBER.to_string();
+    }
+
+    pub fn set_mode(
+        sys: &SysRoot,
+        udc: Self,
+        mode: UDCMode,
+        config: &Configuration,
+    ) -> anyhow::Result<Self> {
         println!(
             "Setting mode of UDC {} from {:?} to {:?}",
             udc.name, udc.mode, mode
@@ -126,7 +138,7 @@ impl UDC {
                 "⚠️  Already in requested mode: {:?}, ignoring request",
                 udc.mode
             );
-            let new_udc = UDC::load(&udc.name)?;
+            let new_udc = UDC::load(sys, &udc.name)?;
             return Ok(new_udc);
         }
 
@@ -151,12 +163,7 @@ impl UDC {
         /* Prepare mode switch by creating new gadget with all configuration */
         println!("Preparing gadget mode switch");
         let name;
-        let binding = sysfs_read(PathBuf::from(DEVICE_TREE_BASE_PATH).join(COMPATIBLE_NODE))?;
-        let serialnumber = binding
-            .split("\0")
-            .collect::<Vec<&str>>()
-            .first()
-            .map_or("usb-signaller", |v| v);
+        let serialnumber = Self::serial_number(sys);
         let vendor;
         let product;
         let id_vendor;
@@ -226,11 +233,11 @@ impl UDC {
                     }
 
                     /* Gadget */
-                    let _ = ConfigFsGadget::disable(gadget.as_str());
-                    ConfigFsGadget::delete(gadget.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, gadget.as_str());
+                    ConfigFsGadget::delete(sys, gadget.as_str())?;
                 }
 
-                return UDC::load(&udc.name);
+                return UDC::load(sys, &udc.name);
             }
             /* Mass storage (disk) and CD-ROM share the same mass_storage
              * gadget, like Developer and Tethering share the NCM gadget; they
@@ -258,12 +265,13 @@ impl UDC {
         /* Create new gadget with new configuration */
         println!("Creating new gadget with requested configuration");
         let new_gadget = ConfigFsGadget::create(
+            sys,
             name,
             id_vendor,
             id_product,
             vendor,
             product,
-            serialnumber,
+            &serialnumber,
             default_function,
             configuration_description,
         )?;
@@ -293,13 +301,13 @@ impl UDC {
             }
 
             /* Disable gadget, if necessary */
-            let _ = ConfigFsGadget::disable(gadget.as_str());
+            let _ = ConfigFsGadget::disable(sys, gadget.as_str());
         }
 
         /* If we get to this point, the new gadget is activated, remove the old gadget */
         if let Some(gadget) = udc.bound_gadget {
             println!("Removing old gadget: {gadget}");
-            ConfigFsGadget::delete(gadget.as_str())?;
+            ConfigFsGadget::delete(sys, gadget.as_str())?;
         }
 
         /* Launch userspace services needed for gadget */
@@ -307,15 +315,15 @@ impl UDC {
         match mode {
             UDCMode::Developer => {
                 /* Enable gadget first */
-                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(sys, new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!(
                             "❌ Failed to enable gadget: {} ({:?})",
                             new_gadget.name, error
                         );
-                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                        ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                         return Err(anyhow::anyhow!(
                             "Failed to enable gadget {}: {error:?}",
                             new_gadget.name
@@ -328,8 +336,8 @@ impl UDC {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                    ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                     return Err(anyhow::anyhow!(
                         "Failed to start userspace service usb-signaller-developer-mode for gadget {}",
                         new_gadget.name
@@ -338,15 +346,15 @@ impl UDC {
             }
             UDCMode::Tethering => {
                 /* Enable gadget first */
-                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(sys, new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!(
                             "❌ Failed to enable gadget: {} ({:?})",
                             new_gadget.name, error
                         );
-                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                        ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                         return Err(anyhow::anyhow!(
                             "Failed to enable gadget {}: {error:?}",
                             new_gadget.name
@@ -359,8 +367,8 @@ impl UDC {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                    ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                     return Err(anyhow::anyhow!(
                         "Failed to start userspace service usb-signaller-tethering-mode for gadget {}",
                         new_gadget.name
@@ -373,8 +381,8 @@ impl UDC {
                     println!("Gadget FunctionFS mounted: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to mount gadget FunctionFS: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                    ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                     return Err(anyhow::anyhow!(
                         "Failed to mount FunctionFS at /dev/mtp for gadget {}",
                         new_gadget.name
@@ -386,8 +394,8 @@ impl UDC {
                     println!("Gadget userspace service started: {}", new_gadget.name);
                 } else {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                    ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                     return Err(anyhow::anyhow!(
                         "Failed to start userspace service usb-signaller-mtp-mode for gadget {}",
                         new_gadget.name
@@ -395,7 +403,7 @@ impl UDC {
                 }
 
                 /* Enable gadget now */
-                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(sys, new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!(
@@ -409,8 +417,8 @@ impl UDC {
                         let _ = sysfs_umount_functionfs("/dev/mtp");
 
                         /* Remove new gadget */
-                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                        ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                         return Err(anyhow::anyhow!(
                             "Failed to enable gadget {}: {error:?}",
                             new_gadget.name
@@ -427,9 +435,8 @@ impl UDC {
                  */
                 let image = config.storage_path()?;
                 let cdrom = mode == UDCMode::CdRom;
-                let lun = PathBuf::from("/sys/kernel/config")
-                    .join("usb_gadget")
-                    .join(new_gadget.name.as_str())
+                let lun = sys
+                    .gadget(new_gadget.name.as_str())
                     .join("functions")
                     .join("mass_storage.0")
                     .join("lun.0");
@@ -445,20 +452,20 @@ impl UDC {
 
                 if let Err(error) = configure() {
                     eprintln!("Failed to configure mass storage LUN: {error:?}");
-                    let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                    ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                    let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                    ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                     return Err(anyhow::anyhow!(
                         "Failed to configure mass storage LUN: {error:?}"
                     ));
                 }
 
                 /* Enable gadget */
-                match ConfigFsGadget::enable(new_gadget.name.as_str(), &udc.name) {
+                match ConfigFsGadget::enable(sys, new_gadget.name.as_str(), &udc.name) {
                     Ok(()) => println!("Gadget enabled: {}", new_gadget.name),
                     Err(error) => {
                         eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
-                        let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
-                        ConfigFsGadget::delete(new_gadget.name.as_str())?;
+                        let _ = ConfigFsGadget::disable(sys, new_gadget.name.as_str());
+                        ConfigFsGadget::delete(sys, new_gadget.name.as_str())?;
                         return Err(anyhow::anyhow!(
                             "Failed to enable gadget {}: {error:?}",
                             new_gadget.name
@@ -472,7 +479,7 @@ impl UDC {
         }
 
         /* Update UDC structure */
-        let new_udc = UDC::load(&udc.name)?;
+        let new_udc = UDC::load(sys, &udc.name)?;
 
         return Ok(new_udc);
     }
@@ -483,32 +490,19 @@ impl UDC {
      * the gadget directory name. Fall back to scanning every gadget's UDC
      * attribute, skipping gadgets that cannot be read.
      */
-    pub fn bound_gadget_name(udc_name: &str) -> Option<String> {
-        if let Ok(function) = sysfs_read(
-            PathBuf::from(SYSFS_CLASS_BASE_PATH)
-                .join(UDC_PATH)
-                .join(udc_name)
-                .join(FUNCTION_NODE),
-        ) {
+    pub fn bound_gadget_name(sys: &SysRoot, udc_name: &str) -> Option<String> {
+        if let Ok(function) = sysfs_read(sys.class(UDC_PATH).join(udc_name).join(FUNCTION_NODE)) {
             if function.is_empty() {
                 return None;
             }
-            if PathBuf::from(CONFIGFS_BASE_PATH)
-                .join(USB_GADGET_PATH)
-                .join(&function)
-                .is_dir()
-            {
+            if sys.gadget(&function).is_dir() {
                 return Some(function);
             }
         }
 
-        for gadget in discover_gadgets() {
-            if let Ok(udc) = sysfs_read(
-                PathBuf::from(CONFIGFS_BASE_PATH)
-                    .join(USB_GADGET_PATH)
-                    .join(&gadget)
-                    .join(GADGET_UDC_NODE),
-            ) && udc == udc_name
+        for gadget in discover_gadgets(sys) {
+            if let Ok(udc) = sysfs_read(sys.gadget(&gadget).join(GADGET_UDC_NODE))
+                && udc == udc_name
             {
                 return Some(gadget);
             }
@@ -518,11 +512,11 @@ impl UDC {
     }
 
     /* (UDC, gadget) for every UDC that has a configfs gadget bound */
-    pub fn bound_gadgets() -> Vec<(String, String)> {
+    pub fn bound_gadgets(sys: &SysRoot) -> Vec<(String, String)> {
         let mut bound = vec![];
 
-        for udc in discover_udcs() {
-            if let Some(gadget) = Self::bound_gadget_name(&udc) {
+        for udc in discover_udcs(sys) {
+            if let Some(gadget) = Self::bound_gadget_name(sys, &udc) {
                 bound.push((udc, gadget));
             }
         }
@@ -531,7 +525,7 @@ impl UDC {
     }
 
     /* Mode of an enabled gadget, from the first function linked in its first configuration */
-    fn detect_mode(gadget: &ConfigFsGadget) -> anyhow::Result<UDCMode> {
+    fn detect_mode(sys: &SysRoot, gadget: &ConfigFsGadget) -> anyhow::Result<UDCMode> {
         let Some(function) = gadget
             .configs
             .first()
@@ -547,7 +541,7 @@ impl UDC {
         /* USB Ethernet NCM gadget */
         if function.name.starts_with("ncm.") {
             /* Tethering mode allows IP forwarding such as using mobile data */
-            if Self::detect_tethering_mode()? {
+            if Self::detect_tethering_mode(sys)? {
                 return Ok(UDCMode::Tethering);
             /* Netboot enforces the USB port into an readonly state */
             } else if Self::detect_netboot_mode() {
@@ -565,9 +559,7 @@ impl UDC {
          * the LUN 'cdrom' flag, not by any kept state. */
         } else if function.name.starts_with("mass_storage.") {
             let cdrom = sysfs_read(
-                PathBuf::from(CONFIGFS_BASE_PATH)
-                    .join(USB_GADGET_PATH)
-                    .join(&gadget.name)
+                sys.gadget(&gadget.name)
                     .join("functions")
                     .join(&function.name)
                     .join("lun.0")
@@ -588,17 +580,17 @@ impl UDC {
         return Ok(UDCMode::Unknown);
     }
 
-    pub fn load(udc_name: &str) -> anyhow::Result<Self> {
+    pub fn load(sys: &SysRoot, udc_name: &str) -> anyhow::Result<Self> {
         let mut mode = UDCMode::Charging;
         let mut gadget = None;
 
         /* UDC is enabled when not 'attached' or 'not attached', for example: 'configured' */
-        let enabled = Self::is_enabled(udc_name)?;
+        let enabled = Self::is_enabled(sys, udc_name)?;
 
         /* Find the gadget bound to the UDC; a gadget that cannot be parsed is still bound */
-        let bound_gadget = Self::bound_gadget_name(udc_name);
+        let bound_gadget = Self::bound_gadget_name(sys, udc_name);
         if let Some(name) = &bound_gadget {
-            match ConfigFsGadget::load(name) {
+            match ConfigFsGadget::load(sys, name) {
                 Ok(entry) => {
                     if entry.udc != udc_name {
                         eprintln!(
@@ -607,7 +599,7 @@ impl UDC {
                         );
                     }
                     if entry.enabled {
-                        mode = Self::detect_mode(&entry)?;
+                        mode = Self::detect_mode(sys, &entry)?;
                     }
                     gadget = Some(entry);
                 }
@@ -631,12 +623,171 @@ impl UDC {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configuration::testing::TempRoot;
+    use crate::sysroot::fixture::SysFixture;
+
+    fn config(contents: &str) -> Configuration {
+        let root = TempRoot::new("udc-config");
+        root.write("etc/usb-signaller/usb-signaller.toml", contents);
+        return Configuration::load_with_root(Some(&root.path));
+    }
+
+    #[test]
+    fn load_finds_the_bound_gadget_through_the_function_attribute() {
+        let fixture = SysFixture::new("udc-function");
+        fixture.add_udc("udc0", "configured", Some("smoo"));
+        fixture.add_gadget(
+            "usb-signaller-developer",
+            "",
+            true,
+            &["ncm.usb0"],
+            &["ncm.usb0"],
+        );
+        fixture.add_gadget(
+            "smoo",
+            "udc0",
+            true,
+            &["ffs.smoo", "ncm.usb0"],
+            &["ffs.smoo"],
+        );
+
+        let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+        assert!(udc.enabled);
+        assert_eq!(udc.bound_gadget.as_deref(), Some("smoo"));
+        assert_eq!(udc.gadget.unwrap().name, "smoo");
+        /* ffs.smoo is not a mode function */
+        assert_eq!(udc.mode, UDCMode::Unknown);
+        assert_eq!(
+            UDC::bound_gadgets(&fixture.sys),
+            vec![("udc0".to_string(), "smoo".to_string())]
+        );
+    }
+
+    #[test]
+    fn load_tolerates_gadgets_it_cannot_parse() {
+        let fixture = SysFixture::new("udc-unparseable");
+        fixture.add_udc("udc0", "configured", Some("initrd"));
+        /* No strings at all: ConfigFsGadget::load fails */
+        fixture.add_gadget("initrd", "udc0", false, &["acm.GS0"], &["acm.GS0"]);
+        fixture.add_gadget("other", "", false, &[], &[]);
+
+        let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+        assert_eq!(udc.bound_gadget.as_deref(), Some("initrd"));
+        assert!(udc.gadget.is_none());
+        assert_eq!(udc.mode, UDCMode::Unknown);
+    }
+
+    #[test]
+    fn load_does_not_index_a_gadget_without_linked_functions() {
+        let fixture = SysFixture::new("udc-no-link");
+        fixture.add_udc("udc0", "configured", Some("g1"));
+        fixture.add_gadget("g1", "udc0", true, &["acm.GS0"], &[]);
+
+        let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+        assert_eq!(udc.mode, UDCMode::Unknown);
+        assert_eq!(udc.gadget.unwrap().configs[0].functions.len(), 0);
+    }
+
+    #[test]
+    fn load_falls_back_to_scanning_gadgets() {
+        let fixture = SysFixture::new("udc-scan");
+        /* No 'function' attribute */
+        fixture.add_udc("udc0", "configured", None);
+        fixture.add_gadget("broken", "", false, &[], &[]);
+        fixture.add_gadget(
+            "usb-signaller-tethering",
+            "udc0",
+            true,
+            &["ncm.usb0"],
+            &["ncm.usb0"],
+        );
+        fixture.set_ip_forward(true);
+
+        let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+        assert_eq!(udc.bound_gadget.as_deref(), Some("usb-signaller-tethering"));
+        assert_eq!(udc.mode, UDCMode::Tethering);
+    }
+
+    #[test]
+    fn load_without_a_bound_gadget_is_charging() {
+        let fixture = SysFixture::new("udc-free");
+        fixture.add_udc("udc0", "not attached", Some(""));
+        fixture.add_gadget("g1", "", true, &["acm.GS0"], &["acm.GS0"]);
+
+        let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+        assert!(!udc.enabled);
+        assert_eq!(udc.bound_gadget, None);
+        assert_eq!(udc.mode, UDCMode::Charging);
+        assert!(UDC::bound_gadgets(&fixture.sys).is_empty());
+    }
+
+    fn assert_refused(config: &Configuration, class: &str) {
+        let fixture = SysFixture::new("udc-refuse");
+        fixture.add_udc("udc0", "configured", Some("smoo"));
+        fixture.add_gadget("smoo", "udc0", true, &["ffs.smoo"], &["ffs.smoo"]);
+
+        for mode in [UDCMode::Developer, UDCMode::Charging, UDCMode::Unknown] {
+            let udc = UDC::load(&fixture.sys, "udc0").unwrap();
+            let error = UDC::set_mode(&fixture.sys, udc, mode, config).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("UDC udc0 is held by {class} gadget smoo; not replacing it")
+            );
+        }
+
+        /* Nothing was written */
+        assert!(!fixture.exists("sys/kernel/config/usb_gadget/usb-signaller-developer"));
+        assert_eq!(
+            fixture.read("sys/kernel/config/usb_gadget/smoo/UDC"),
+            "udc0\n"
+        );
+        assert!(fixture.exists("sys/kernel/config/usb_gadget/smoo/configs/c.1/ffs.smoo"));
+    }
+
+    #[test]
+    fn set_mode_never_replaces_a_declared_gadget() {
+        assert_refused(
+            &config("[gadget.smoo]\npinned_functions = [\"ffs.smoo\"]\n"),
+            "declared",
+        );
+    }
+
+    #[test]
+    fn set_mode_never_replaces_a_preserved_foreign_gadget() {
+        assert_refused(
+            &config("[main]\nforeign_gadgets = \"preserve\"\n"),
+            "foreign",
+        );
+    }
+
+    #[test]
+    fn set_mode_never_replaces_a_foreign_gadget_with_a_broken_configuration() {
+        let config = config("[gadget.smoo]\npinned_function = [\"ffs.smoo\"]\n");
+        assert!(config.is_broken());
+        assert_refused(&config, "foreign");
+    }
+
+    #[test]
+    fn serial_number_is_the_first_compatible_entry() {
+        let fixture = SysFixture::new("serial-dt");
+        fixture.set_compatible("google,sargo\0qcom,sdm670\0");
+        assert_eq!(UDC::serial_number(&fixture.sys), "google,sargo");
+    }
+
+    #[test]
+    fn serial_number_without_device_tree() {
+        let fixture = SysFixture::new("serial-no-dt");
+        assert_eq!(UDC::serial_number(&fixture.sys), DEFAULT_SERIALNUMBER);
+        fixture.set_compatible("");
+        assert_eq!(UDC::serial_number(&fixture.sys), DEFAULT_SERIALNUMBER);
+    }
 
     #[test]
     #[ignore = "Requires hardware with an UDC, use ./scripts/run-tests"]
     fn load_udc() {
-        let names = discover_udcs();
-        let udc = UDC::load(names.first().unwrap());
+        let sys = SysRoot::default();
+        let names = discover_udcs(&sys);
+        let udc = UDC::load(&sys, names.first().unwrap());
         assert!(udc.is_ok());
     }
 }

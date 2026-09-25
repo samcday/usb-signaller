@@ -39,6 +39,11 @@ cargo clippy
 cargo test
 ```
 
+These tests need neither root nor USB hardware: kernel interfaces are read
+from temporary directory trees, and configfs changes run against a fake that
+follows the kernel's rules. Tests that need `libcomposite` and `dummy_hcd` are
+ignored by default; `./scripts/run-tests` runs them as well.
+
 ## Distro integration
 
 usb-signaller will call userspace services when configuring USB gadgets

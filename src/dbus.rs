@@ -7,6 +7,7 @@ use zbus::{Connection, connection, interface, object_server::SignalEmitter};
 
 use crate::configuration::Configuration;
 use crate::policy::{GadgetClass, check_host_mode, check_replaceable};
+use crate::sysroot::SysRoot;
 use crate::udc::{UDC, discover_udcs};
 use crate::urs::URSRole;
 use crate::urs::{URS, discover_urss};
@@ -19,21 +20,25 @@ use crate::utils::{string_to_udcmode, udcmode_to_string};
  */
 pub struct Core {
     config: Arc<Configuration>,
+    sys: SysRoot,
 }
 
 pub struct Daemon {
     pub core: Mutex<Core>,
     /* Configuration read once at startup */
     pub config: Arc<Configuration>,
+    pub sys: SysRoot,
 }
 
 impl Daemon {
-    pub fn new(config: Arc<Configuration>) -> Arc<Self> {
+    pub fn new(config: Arc<Configuration>, sys: SysRoot) -> Arc<Self> {
         return Arc::new(Self {
             core: Mutex::new(Core {
                 config: config.clone(),
+                sys: sys.clone(),
             }),
             config,
+            sys,
         });
     }
 }
@@ -64,7 +69,7 @@ impl Core {
      * filesystem, stays untouched: no configfs write.
      */
     pub async fn shutdown(&mut self, emitter: &SignalEmitter<'_>) -> Result<(), zbus::fdo::Error> {
-        for (udc, gadget) in UDC::bound_gadgets() {
+        for (udc, gadget) in UDC::bound_gadgets(&self.sys) {
             let class = GadgetClass::classify(&self.config, &gadget);
             if class.is_protected() {
                 println!(
@@ -98,7 +103,7 @@ impl Core {
          * Gadgets usb-signaller must not replace are checked before any USB
          * role is written: host role removes the UDC, which unbinds them.
          */
-        let bound = UDC::bound_gadgets();
+        let bound = UDC::bound_gadgets(&self.sys);
         if mode == "host_mode" {
             if let Err(err) = check_host_mode(&self.config, &bound) {
                 eprintln!("❌ {err}");
@@ -114,15 +119,15 @@ impl Core {
         }
 
         /* USB Role Switcher */
-        for name in &discover_urss() {
-            if URS::load(name).is_ok() {
+        for name in &discover_urss(&self.sys) {
+            if URS::load(&self.sys, name).is_ok() {
                 let role = match mode {
                     "host_mode" => URSRole::Host,
                     _ => URSRole::Device,
                 };
 
                 /* Configure role */
-                match URS::set_role(&role) {
+                match URS::set_role(&self.sys, &role) {
                     Ok(urs) => {
                         println!("URS reconfigured:");
                         println!("  Name: {}", urs.name);
@@ -162,10 +167,10 @@ impl Core {
         let target_mode = string_to_udcmode(mode);
 
         /* Apply the mode to discovered UDCs */
-        for name in &discover_udcs() {
-            match UDC::load(name) {
+        for name in &discover_udcs(&self.sys) {
+            match UDC::load(&self.sys, name) {
                 Ok(udc) => {
-                    match UDC::set_mode(udc, target_mode.clone(), &self.config) {
+                    match UDC::set_mode(&self.sys, udc, target_mode.clone(), &self.config) {
                         Ok(udc) => {
                             println!("UDC reconfigured:");
                             println!("  Name: {}", udc.name);
@@ -239,16 +244,17 @@ impl UsbModedDBus {
     pub async fn mode_request(&self) -> Result<String, zbus::fdo::Error> {
         println!("ℹ️  DBus: mode_request()");
         /* Do not report a mode while it is being changed */
-        let _core = self.daemon.core.lock().await;
+        let core = self.daemon.core.lock().await;
+        let sys = &core.sys;
         /* Search for USB Role Switcher */
-        for name in &discover_urss() {
+        for name in &discover_urss(sys) {
             let mut skipped: bool = false;
             /* When the cable is plugged in, reading the URS immediately may give 'device'
              * as role. A few ms later, it may have switched to 'host', causing no UDC
              * to be present anymore. Retry in that case until role is stable
              */
             for _n in 1..10 {
-                if let Ok(urs) = URS::load(name) {
+                if let Ok(urs) = URS::load(sys, name) {
                     let role = urs.role;
                     println!("Loaded URS: {} ({:?})", urs.name, role);
 
@@ -291,9 +297,9 @@ impl UsbModedDBus {
         }
 
         /* No USB Role Switcher available, fallback to UDC only */
-        for name in &discover_udcs() {
+        for name in &discover_udcs(sys) {
             println!("⚠️  Fallback to UDC-only mode, UDC: {name}");
-            if let Ok(udc) = UDC::load(name) {
+            if let Ok(udc) = UDC::load(sys, name) {
                 let mode = udc.mode;
                 return Ok(udcmode_to_string(mode).to_string());
             }
@@ -320,9 +326,9 @@ impl UsbModedDBus {
          * while set_mode would refuse it.
          */
         let host_mode_refused =
-            check_host_mode(&self.daemon.config, &UDC::bound_gadgets()).is_err();
-        for name in &discover_urss() {
-            if !host_mode_refused && URS::load(name).is_ok() {
+            check_host_mode(&self.daemon.config, &UDC::bound_gadgets(&self.daemon.sys)).is_err();
+        for name in &discover_urss(&self.daemon.sys) {
+            if !host_mode_refused && URS::load(&self.daemon.sys, name).is_ok() {
                 available_modes.push_str(",host_mode");
                 break;
             }

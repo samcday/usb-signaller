@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The default, `"replace"`, keeps the previous behaviour.
 
 ### Changed
+- Paths to configfs, sysfs and procfs are no longer hard-coded, so tests can run against a
+  directory tree. Configfs changes can be tested against a fake that follows the kernel's
+  rules.
 - Mode switches run one at a time: D-Bus calls, the default mode at startup and the cleanup on
   SIGTERM share one lock, and D-Bus calls are no longer handled in parallel tasks.
 - Configuration is read once at startup instead of on every use.
@@ -28,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported, and listed by `--print-config`.
 
 ### Fixed
+- Mode switches no longer fail on systems without a device tree: the serial number falls back
+  to `usb-signaller`.
 - `set_mode` returns an error when the new gadget cannot be enabled or its service cannot be
   started, instead of reporting the requested mode. The same applies to leaving netboot mode
   and to a failed switch to host role.
