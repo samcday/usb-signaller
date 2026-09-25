@@ -211,10 +211,23 @@ impl Core {
             return false;
         }
         self.memory_locked = true;
-        if let Ok(status) = sysfs_read(self.sys.proc.join("self/status"))
-            && let Some(line) = status.lines().find(|line| line.starts_with("VmLck:"))
-        {
-            println!("ℹ️  Memory locked for adopted gadgets: {}", line.trim());
+        /*
+         * VmLck counts every locked mapping, also address space that is only
+         * reserved, such as malloc arenas; VmRSS is what is resident.
+         */
+        if let Ok(status) = sysfs_read(self.sys.proc.join("self/status")) {
+            let field = |name: &str| {
+                return status
+                    .lines()
+                    .find_map(|line| line.strip_prefix(name))
+                    .map(|value| value.trim().to_string());
+            };
+            if let Some(locked) = field("VmLck:") {
+                println!(
+                    "ℹ️  Memory locked for adopted gadgets: VmLck {locked} (mapped), VmRSS {} (resident)",
+                    field("VmRSS:").unwrap_or_else(|| "unknown".to_string())
+                );
+            }
         }
         return true;
     }
