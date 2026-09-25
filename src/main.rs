@@ -32,6 +32,7 @@ mod configuration;
 mod dbus;
 mod gadget;
 mod monitor;
+mod plan;
 mod policy;
 mod service;
 mod sysfs;
@@ -39,6 +40,7 @@ mod sysroot;
 mod udc;
 mod urs;
 mod utils;
+mod window;
 
 use crate::configuration::Configuration;
 use crate::dbus::{Daemon, UsbModedDBus, create_usbmoded_connection};
