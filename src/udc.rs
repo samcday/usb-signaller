@@ -133,8 +133,19 @@ impl UDC {
         /* Check if we are in readonly mode such as Netboot to prevent changing mode */
         if udc.mode == UDCMode::Netboot {
             eprintln!("⚠️  Cannot change read-only mode: {:?}", udc.mode);
-            let new_udc = UDC::load(&udc.name)?;
-            return Ok(new_udc);
+            return Err(anyhow::anyhow!(
+                "Cannot change read-only mode {:?}",
+                udc.mode
+            ));
+        }
+
+        /*
+         * The accessory gadget would be created but never enabled, since
+         * nothing starts its FunctionFS daemon. Refuse it before the current
+         * gadget is touched.
+         */
+        if mode == UDCMode::Accessory {
+            return Err(anyhow::anyhow!("Mode {mode:?} is not supported"));
         }
 
         /* Prepare mode switch by creating new gadget with all configuration */
@@ -305,9 +316,10 @@ impl UDC {
                         );
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                        let new_udc = UDC::load(&udc.name)?;
-
-                        return Ok(new_udc);
+                        return Err(anyhow::anyhow!(
+                            "Failed to enable gadget {}: {error:?}",
+                            new_gadget.name
+                        ));
                     }
                 };
 
@@ -318,9 +330,10 @@ impl UDC {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
                     let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                     ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+                    return Err(anyhow::anyhow!(
+                        "Failed to start userspace service usb-signaller-developer-mode for gadget {}",
+                        new_gadget.name
+                    ));
                 }
             }
             UDCMode::Tethering => {
@@ -334,9 +347,10 @@ impl UDC {
                         );
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                        let new_udc = UDC::load(&udc.name)?;
-
-                        return Ok(new_udc);
+                        return Err(anyhow::anyhow!(
+                            "Failed to enable gadget {}: {error:?}",
+                            new_gadget.name
+                        ));
                     }
                 };
 
@@ -347,9 +361,10 @@ impl UDC {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
                     let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                     ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+                    return Err(anyhow::anyhow!(
+                        "Failed to start userspace service usb-signaller-tethering-mode for gadget {}",
+                        new_gadget.name
+                    ));
                 }
             }
             UDCMode::MTP => {
@@ -360,9 +375,10 @@ impl UDC {
                     eprintln!("❌ Failed to mount gadget FunctionFS: {}", new_gadget.name);
                     let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                     ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+                    return Err(anyhow::anyhow!(
+                        "Failed to mount FunctionFS at /dev/mtp for gadget {}",
+                        new_gadget.name
+                    ));
                 }
 
                 /* Start userspace service */
@@ -372,9 +388,10 @@ impl UDC {
                     eprintln!("❌ Failed to start userspace service: {}", new_gadget.name);
                     let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                     ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    let new_udc = UDC::load(&udc.name)?;
-
-                    return Ok(new_udc);
+                    return Err(anyhow::anyhow!(
+                        "Failed to start userspace service usb-signaller-mtp-mode for gadget {}",
+                        new_gadget.name
+                    ));
                 }
 
                 /* Enable gadget now */
@@ -394,9 +411,10 @@ impl UDC {
                         /* Remove new gadget */
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                        let new_udc = UDC::load(&udc.name)?;
-
-                        return Ok(new_udc);
+                        return Err(anyhow::anyhow!(
+                            "Failed to enable gadget {}: {error:?}",
+                            new_gadget.name
+                        ));
                     }
                 };
             }
@@ -429,7 +447,9 @@ impl UDC {
                     eprintln!("Failed to configure mass storage LUN: {error:?}");
                     let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                     ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                    return UDC::load(&udc.name);
+                    return Err(anyhow::anyhow!(
+                        "Failed to configure mass storage LUN: {error:?}"
+                    ));
                 }
 
                 /* Enable gadget */
@@ -439,9 +459,10 @@ impl UDC {
                         eprintln!("Failed to enable gadget: {} ({:?})", new_gadget.name, error);
                         let _ = ConfigFsGadget::disable(new_gadget.name.as_str());
                         ConfigFsGadget::delete(new_gadget.name.as_str())?;
-                        let new_udc = UDC::load(&udc.name)?;
-
-                        return Ok(new_udc);
+                        return Err(anyhow::anyhow!(
+                            "Failed to enable gadget {}: {error:?}",
+                            new_gadget.name
+                        ));
                     }
                 };
             }

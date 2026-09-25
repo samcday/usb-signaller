@@ -1,6 +1,7 @@
 use anyhow::Result;
 use std::string::String;
 use std::sync::Arc;
+use tokio::sync::Mutex;
 use tokio::time::{Duration, sleep};
 use zbus::{Connection, connection, interface, object_server::SignalEmitter};
 
@@ -11,22 +12,58 @@ use crate::urs::URSRole;
 use crate::urs::{URS, discover_urss};
 use crate::utils::{string_to_udcmode, udcmode_to_string};
 
-pub struct UsbModedDBus {
-    /* Configuration read once at startup */
+/*
+ * State shared by every mode switch. Holding the daemon lock grants it, so
+ * D-Bus calls, the default mode at startup and the SIGTERM cleanup never
+ * change gadgets concurrently.
+ */
+pub struct Core {
     config: Arc<Configuration>,
 }
 
+pub struct Daemon {
+    pub core: Mutex<Core>,
+    /* Configuration read once at startup */
+    pub config: Arc<Configuration>,
+}
+
+impl Daemon {
+    pub fn new(config: Arc<Configuration>) -> Arc<Self> {
+        return Arc::new(Self {
+            core: Mutex::new(Core {
+                config: config.clone(),
+            }),
+            config,
+        });
+    }
+}
+
+pub struct UsbModedDBus {
+    daemon: Arc<Daemon>,
+}
+
 impl UsbModedDBus {
-    pub fn new(config: Arc<Configuration>) -> Self {
-        return Self { config };
+    pub fn new(daemon: Arc<Daemon>) -> Self {
+        return Self { daemon };
     }
 
     /*
-     * Cleanup on SIGTERM: fall back to charging_only, unless a gadget that
-     * usb-signaller must not replace holds a UDC. That gadget, for example
-     * one serving the root filesystem, stays untouched: no configfs write.
+     * Cleanup on SIGTERM. Waits for a mode switch in progress to finish,
+     * then falls back to charging_only.
      */
     pub async fn shutdown(&self, emitter: SignalEmitter<'_>) -> Result<(), zbus::fdo::Error> {
+        let mut core = self.daemon.core.lock().await;
+        return core.shutdown(&emitter).await;
+    }
+}
+
+impl Core {
+    /*
+     * Fall back to charging_only, unless a gadget that usb-signaller must not
+     * replace holds a UDC. That gadget, for example one serving the root
+     * filesystem, stays untouched: no configfs write.
+     */
+    pub async fn shutdown(&mut self, emitter: &SignalEmitter<'_>) -> Result<(), zbus::fdo::Error> {
         for (udc, gadget) in UDC::bound_gadgets() {
             let class = GadgetClass::classify(&self.config, &gadget);
             if class.is_protected() {
@@ -41,26 +78,11 @@ impl UsbModedDBus {
         self.set_mode("charging_only", emitter).await?;
         return Ok(());
     }
-}
 
-pub async fn create_usbmoded_connection(config: Arc<Configuration>) -> Result<Connection> {
-    return Ok(connection::Builder::system()?
-        .name("com.meego.usb_moded")?
-        .serve_at("/com/meego/usb_moded", UsbModedDBus::new(config))?
-        .build()
-        .await?);
-}
-
-#[interface(name = "com.meego.usb_moded")]
-impl UsbModedDBus {
-    #[zbus(signal, name = "sig_usb_event_ind")]
-    pub async fn sig_usb_event_ind(emitter: &SignalEmitter<'_>, event: String) -> zbus::Result<()>;
-
-    #[zbus(name = "set_mode")]
     pub async fn set_mode(
-        &self,
+        &mut self,
         mode: &str,
-        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        emitter: &SignalEmitter<'_>,
     ) -> Result<String, zbus::fdo::Error> {
         println!("ℹ️  DBus: set_mode({mode})");
 
@@ -100,12 +122,24 @@ impl UsbModedDBus {
                 };
 
                 /* Configure role */
-                if let Ok(urs) = URS::set_role(&role) {
-                    println!("URS reconfigured:");
-                    println!("  Name: {}", urs.name);
-                    println!("  Role: {:?}", urs.role);
-                    if let Some(udc) = urs.udc {
-                        println!("  UDC: {}", udc.name);
+                match URS::set_role(&role) {
+                    Ok(urs) => {
+                        println!("URS reconfigured:");
+                        println!("  Name: {}", urs.name);
+                        println!("  Role: {:?}", urs.role);
+                        if let Some(udc) = urs.udc {
+                            println!("  UDC: {}", udc.name);
+                        }
+                    }
+                    /* Host mode is only reached through the role switch */
+                    Err(err) if role == URSRole::Host => {
+                        eprintln!("❌ Switching to host role failed: {err:?}");
+                        return Err(zbus::fdo::Error::Failed(format!(
+                            "Switching to host role failed: {err:?}"
+                        )));
+                    }
+                    Err(err) => {
+                        eprintln!("⚠️  Switching to device role failed: {err:?}");
                     }
                 }
 
@@ -172,10 +206,40 @@ impl UsbModedDBus {
         /* UDC failed so this must be an error */
         return Err(zbus::fdo::Error::Failed("UDC failed".to_string()));
     }
+}
+
+pub async fn create_usbmoded_connection(daemon: Arc<Daemon>) -> Result<Connection> {
+    return Ok(connection::Builder::system()?
+        .name("com.meego.usb_moded")?
+        .serve_at("/com/meego/usb_moded", UsbModedDBus::new(daemon))?
+        .build()
+        .await?);
+}
+
+/*
+ * spawn = false: method calls are handled one after the other instead of in
+ * a task each, so they cannot interleave configfs changes.
+ */
+#[interface(name = "com.meego.usb_moded", spawn = false)]
+impl UsbModedDBus {
+    #[zbus(signal, name = "sig_usb_event_ind")]
+    pub async fn sig_usb_event_ind(emitter: &SignalEmitter<'_>, event: String) -> zbus::Result<()>;
+
+    #[zbus(name = "set_mode")]
+    pub async fn set_mode(
+        &self,
+        mode: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<String, zbus::fdo::Error> {
+        let mut core = self.daemon.core.lock().await;
+        return core.set_mode(mode, &emitter).await;
+    }
 
     #[zbus(name = "mode_request")]
     pub async fn mode_request(&self) -> Result<String, zbus::fdo::Error> {
         println!("ℹ️  DBus: mode_request()");
+        /* Do not report a mode while it is being changed */
+        let _core = self.daemon.core.lock().await;
         /* Search for USB Role Switcher */
         for name in &discover_urss() {
             let mut skipped: bool = false;
@@ -251,9 +315,14 @@ impl UsbModedDBus {
         let mut available_modes =
             String::from("developer_mode,tethering_mode,charging_only,mtp_ffs_mode");
 
-        /* USB Role Switcher is required for host mode */
+        /*
+         * USB Role Switcher is required for host mode, which is not offered
+         * while set_mode would refuse it.
+         */
+        let host_mode_refused =
+            check_host_mode(&self.daemon.config, &UDC::bound_gadgets()).is_err();
         for name in &discover_urss() {
-            if URS::load(name).is_ok() {
+            if !host_mode_refused && URS::load(name).is_ok() {
                 available_modes.push_str(",host_mode");
                 break;
             }
